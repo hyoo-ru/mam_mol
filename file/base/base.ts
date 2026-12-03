@@ -311,16 +311,14 @@ namespace $ {
 		// static watch_root = ''
 
 		// static watcher_warned = false
-		watcher() {
+		watcher(): null | { destructor(): void } {
 			// const constructor = this.constructor as typeof $mol_file_base
 			// if (! constructor.watcher_warned) {
 			// 	console.warn(`${constructor}.watcher() not implemented`)
 			// 	constructor.watcher_warned = true
 			// }
 
-			return {
-				destructor() {}
-			}
+			return null
 		}
 		
 		@ $mol_mem

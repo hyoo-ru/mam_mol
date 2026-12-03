@@ -31,7 +31,7 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		override watcher(reset?: null) {
+		override watcher(reset?: null): null | { destructor(): void } {
 			const path = this.path()
 			const root = this.root()
 			// Если папки/файла нет, watch упадет с ошибкой
@@ -41,6 +41,11 @@ namespace $ {
 			if (! root && ! this.exists() ) return super.watcher()
 
 			let watcher
+
+			const prev = $mol_wire_probe(() => this.watcher())
+			const host = this.constructor as typeof $mol_file_base
+			// Если вотчер был вытянут, но упал/поднялся, могло что-то поменяться в это время, надо принудительно ресетить
+			if (prev) host.changed_add('rename', path)
 
 			try {
 				// Между exists и watch файл может удалиться, в любом случае надо обрабатывать ENOENT
@@ -62,7 +67,7 @@ namespace $ {
 			watcher.on('change', (type: 'change' | 'rename', name) => {
 				if (! name) return
 				const path = $node.path.join( this.path(), name.toString() )
-				;(this.constructor as typeof $mol_file_base).changed_add(type, path)
+				host.changed_add(type, path)
 			})
 
 			watcher.on('error', e => this.$.$mol_fail_log(e) )
