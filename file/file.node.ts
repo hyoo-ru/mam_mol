@@ -84,7 +84,7 @@ namespace $ {
 
 			watcher.on('close', () => {
 				// Если в процессе работы вотчер сам закрылся, надо его переоткрыть
-				if (! destructed) setTimeout(() => $mol_wire_async(this).watcher(null), 500)
+				if (! destructed) setTimeout(() => destructed ? null : $mol_wire_async(this).watcher(null), 500)
 			})
 
 			return {
