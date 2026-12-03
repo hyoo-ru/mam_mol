@@ -5141,6 +5141,7 @@ var $;
         }
         static changed = new Set;
         static frame = null;
+        // path with unix slashes
         static changed_add(type, path) {
             if (/([\/\\]\.|___$)/.test(path))
                 return;
@@ -5592,9 +5593,9 @@ var $;
                 // https://github.com/nodejs/node/issues/65837#1
                 // https://github.com/nodejs/node/issues/61398#1
                 name = name?.toString().replace(/^[\\\/]*\?[\\\/]/, '') ?? '';
-                // либо нейронка наглючила,
-                // либо windows может в некоторых версиях node вернуть абсолютный путь в name
-                const full_path = name && $node.path.isAbsolute(name) ? name : $node.path.join(path, name);
+                // windows может в некоторых версиях node вернуть абсолютный путь в name
+                let full_path = name && $node.path.isAbsolute(name) ? name : $node.path.join(path, name);
+                full_path = full_path.replace(/\\/g, '/');
                 host.changed_add(type, full_path);
             });
             watcher.on('error', e => this.$.$mol_fail_log(e));

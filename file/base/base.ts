@@ -66,6 +66,7 @@ namespace $ {
 
 		protected static frame = null as null | $mol_after_timeout
 
+		// path with unix slashes
 		protected static changed_add(type: 'change' | 'rename', path: string) {
 			if (/([\/\\]\.|___$)/.test( path )) return
 

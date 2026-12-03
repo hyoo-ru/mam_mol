@@ -4484,6 +4484,7 @@ var $;
         }
         static changed = new Set;
         static frame = null;
+        // path with unix slashes
         static changed_add(type, path) {
             if (/([\/\\]\.|___$)/.test(path))
                 return;
