@@ -4860,9 +4860,7 @@ var $;
             // 	console.warn(`${constructor}.watcher() not implemented`)
             // 	constructor.watcher_warned = true
             // }
-            return {
-                destructor() { }
-            };
+            return null;
         }
         exists(next) {
             const exists = Boolean(this.stat());

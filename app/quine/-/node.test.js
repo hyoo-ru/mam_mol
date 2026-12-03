@@ -7064,9 +7064,7 @@ var $;
             // 	console.warn(`${constructor}.watcher() not implemented`)
             // 	constructor.watcher_warned = true
             // }
-            return {
-                destructor() { }
-            };
+            return null;
         }
         exists(next) {
             const exists = Boolean(this.stat());
@@ -7276,6 +7274,11 @@ var $;
             if (!root && !this.exists())
                 return super.watcher();
             let watcher;
+            const prev = $mol_wire_probe(() => this.watcher());
+            const host = this.constructor;
+            // Если вотчер был вытянут, но упал/поднялся, могло что-то поменяться в это время, надо принудительно ресетить
+            if (prev)
+                host.changed_add('rename', path);
             try {
                 // Между exists и watch файл может удалиться, в любом случае надо обрабатывать ENOENT
                 watcher = $node.fs.watch(path);
@@ -7295,7 +7298,7 @@ var $;
                 if (!name)
                     return;
                 const path = $node.path.join(this.path(), name.toString());
-                this.constructor.changed_add(type, path);
+                host.changed_add(type, path);
             });
             watcher.on('error', e => this.$.$mol_fail_log(e));
             let destructed = false;
