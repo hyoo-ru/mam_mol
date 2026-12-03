@@ -5223,12 +5223,34 @@ var $;
             // на каждом перезапуске они применятся
             // Пока run выполняется, изменения накапливаются, в конце run вызывается flush
             // Пока применяются изменения, run должен ожидать конца flush
+            // file.reset тут нужно вызывать до parent.sub(null), т.к.
+            // если не создать file, а сразу вытянуть его exists
+            // в этом же тике создать его
+            // и сбросить file.parent.sub(null) до file.reset
+            // то parent.sub вернет старый список
+            // sub же поменяется на следующем тике, т.к. exists у file поменяется после reset
+            // при выполнении одного action, мы об этом не узнаем
+            // В отдельном цикле для оптимизации, что б не перечитывать один и тот же parent.sub несколько раз
+            const parents = new Set();
             for (const file of this.changed) {
-                const parent = file.parent();
                 try {
-                    if ($mol_wire_probe(() => parent.sub()))
-                        parent.sub(null);
                     file.reset();
+                }
+                catch (error) {
+                    if ($mol_fail_catch(error))
+                        $mol_fail_log(error);
+                }
+                const parent = file.parent();
+                // если никто не вытягивал sub, то и перечитывать не надо
+                if (!$mol_wire_probe(() => parent.sub()))
+                    continue;
+                parents.add(parent);
+            }
+            for (const parent of parents) {
+                try {
+                    // если файл добавили, а parent.sub где-то вытянули ранее, то parent никак не узнает про этот kid
+                    // надо перечитать parent.sub
+                    parent.sub(null);
                 }
                 catch (error) {
                     if ($mol_fail_catch(error))
@@ -5280,12 +5302,19 @@ var $;
             }
         }
         reset() {
-            this.stat(null);
+            this.version(null);
         }
         modified() { return this.stat()?.mtime ?? null; }
-        version() {
-            const next = this.stat()?.mtime.getTime().toString(36).toUpperCase() ?? '';
-            // console.log('version', next, this.path())
+        version(reset) {
+            const prev = $mol_wire_probe(() => this.version());
+            let next = this.stat(reset)?.mtime.getTime().toString(36).toUpperCase() ?? '';
+            // разрешение у mtime: exfat - 10ms, fat32 - 2s, hfs+, ext3 - 1s
+            // и файл может поменяться второй раз быстро, а mtime останется старым
+            // если вотчер вызывает reset -> version(null) и mtime не поменялся,
+            // считаем, что версия все же поменялась
+            // и вместо mtime берем текущее время
+            if (reset === null && prev === next)
+                next = Date.now().toString(36).toUpperCase();
             return next;
         }
         info(path) { return null; }
@@ -9621,6 +9650,42 @@ var $;
         },
         'encode surrogate pair'() {
             $mol_assert_equal($mol_charset_encode('😀'), new Uint8Array([0xf0, 0x9f, 0x98, 0x80]));
+        },
+    });
+})($ || ($ = {}));
+
+;
+"use strict";
+var $;
+(function ($) {
+    function temp_dir(task) {
+        const path = $node.fs.mkdtempSync($node.path.join($node.os.tmpdir(), 'mol_file_'));
+        try {
+            task(path);
+        }
+        finally {
+            $node.fs.rmSync(path, { recursive: true, force: true });
+        }
+    }
+    $mol_test({
+        'cached listing gets file that was absent before'() {
+            temp_dir(path => {
+                class File extends $mol_file_node {
+                    watcher() {
+                        return { destructor() { } };
+                    }
+                }
+                $node.fs.writeFileSync($node.path.join(path, 'a'), '');
+                const dir = File.absolute(path);
+                const added = dir.resolve('b');
+                $mol_assert_equal(added.exists(), false);
+                $mol_assert_equal(dir.sub().map(file => file.name()), ['a']);
+                $mol_assert_equal(added.parent(), dir);
+                $node.fs.writeFileSync(added.path(), '');
+                File['changed_add']('rename', added.path());
+                File.flush();
+                $mol_assert_equal(dir.sub().map(file => file.name()).sort(), ['a', 'b']);
+            });
         },
     });
 })($ || ($ = {}));

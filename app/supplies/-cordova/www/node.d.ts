@@ -2078,7 +2078,7 @@ declare namespace $ {
         static unwatched<Result>(side_effect: () => Result, affected_dir: string): Result;
         reset(): void;
         modified(): Date | null;
-        version(): string;
+        version(reset?: null): string;
         protected info(path: string): null | $mol_file_stat;
         protected ensure(): void;
         protected drop(): void;
