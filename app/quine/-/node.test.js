@@ -7274,10 +7274,9 @@ var $;
             if (!root && !this.exists())
                 return super.watcher();
             let watcher;
-            const prev = $mol_wire_probe(() => this.watcher());
             const host = this.constructor;
             // Если вотчер был вытянут, но упал/поднялся, могло что-то поменяться в это время, надо принудительно ресетить
-            if (prev)
+            if (reset === null)
                 host.changed_add('rename', path);
             try {
                 // Между exists и watch файл может удалиться, в любом случае надо обрабатывать ENOENT
@@ -7295,10 +7294,18 @@ var $;
                 return super.watcher();
             }
             watcher.on('change', (type, name) => {
-                if (!name)
-                    return;
-                const path = $node.path.join(this.path(), name.toString());
-                host.changed_add(type, path);
+                // в некоторых os name может быть пустым, но изменения были, нельзя игнорить, берем path тогда
+                // если в папке создался/удалился файл, то watch на папке может в name вернуть имя файла, а не папки
+                // В windows есть несколько ситуаций, когда watch вернет \\?\C:\.. в пути, это надо вырезать регуляркой
+                // https://github.com/nodejs/node/issues/62446#event-24300199150
+                // https://github.com/expo/expo/pull/48978#1
+                // https://github.com/nodejs/node/issues/65837#1
+                // https://github.com/nodejs/node/issues/61398#1
+                name = name?.toString().replace(/^[\\\/]*\?[\\\/]/, '') ?? '';
+                // либо нейронка наглючила,
+                // либо windows может в некоторых версиях node вернуть абсолютный путь в name
+                const full_path = name && $node.path.isAbsolute(name) ? name : $node.path.join(path, name);
+                host.changed_add(type, full_path);
             });
             watcher.on('error', e => this.$.$mol_fail_log(e));
             let destructed = false;
