@@ -17,6 +17,9 @@ jobs:
   build:
 
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
     
     steps:
     
@@ -25,8 +28,12 @@ jobs:
         package: mol
         modules: crypto2/lib
     
-    - uses: JS-DevTools/npm-publish@v1
+    - uses: actions/setup-node@v4
       if: ${{ github.ref == 'refs/heads/master' }}
       with:
-        token: ${{ secrets.NPM_AUTH_TOKEN }}
-        package: ./mol/crypto2/lib/-/package.json
+        node-version: 24
+
+    - name: Publish to npm
+      if: ${{ github.ref == 'refs/heads/master' }}
+      working-directory: ./mol/crypto2/lib/-
+      run: npm publish --access public

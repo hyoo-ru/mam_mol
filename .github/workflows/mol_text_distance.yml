@@ -17,6 +17,9 @@ jobs:
   build:
 
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
     
     steps:
     
@@ -26,8 +29,12 @@ jobs:
         package: mol
         modules: text/distance
     
-    - uses: JS-DevTools/npm-publish@v1
+    - uses: actions/setup-node@v4
       if: ${{ github.ref == 'refs/heads/master' }}
       with:
-        token: ${{ secrets.NPM_AUTH_TOKEN }}
-        package: ./mol/text/distance/-/package.json
+        node-version: 24
+
+    - name: Publish to npm
+      if: ${{ github.ref == 'refs/heads/master' }}
+      working-directory: ./mol/text/distance/-
+      run: npm publish --access public

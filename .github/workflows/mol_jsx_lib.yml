@@ -18,6 +18,9 @@ jobs:
   build:
 
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
     
     steps:
     
@@ -27,8 +30,12 @@ jobs:
         package: mol
         modules: jsx/lib
     
-    - uses: JS-DevTools/npm-publish@v1
+    - uses: actions/setup-node@v4
       if: ${{ github.ref == 'refs/heads/master' }}
       with:
-        token: ${{ secrets.NPM_AUTH_TOKEN }}
-        package: ./mol/jsx/lib/-/package.json
+        node-version: 24
+
+    - name: Publish to npm
+      if: ${{ github.ref == 'refs/heads/master' }}
+      working-directory: ./mol/jsx/lib/-
+      run: npm publish --access public

@@ -16,14 +16,21 @@ jobs:
   build:
 
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
     
     steps:
     - uses: hyoo-ru/mam_build@master2
       with:
         package: mol
         modules: build
-    - uses: JS-DevTools/npm-publish@v1
+    - uses: actions/setup-node@v4
       if: ${{ github.ref == 'refs/heads/master' }}
       with:
-        token: ${{ secrets.NPM_AUTH_TOKEN }}
-        package: ./mol/build/-/package.json
+        node-version: 24
+
+    - name: Publish to npm
+      if: ${{ github.ref == 'refs/heads/master' }}
+      working-directory: ./mol/build/-
+      run: npm publish --access public
