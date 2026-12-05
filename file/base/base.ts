@@ -68,7 +68,8 @@ namespace $ {
 
 		// path with unix slashes
 		protected static changed_add(type: 'change' | 'rename', path: string) {
-			if (/([\/\\]\.|___$)/.test( path )) return
+			// Игнорим только содержимое скрытых папок, само появление/удаление .git должно ресетить кэш
+			if (/([\/\\]\.[^\/\\]*[\/\\]|___$)/.test( path )) return
 
 			const file = this.relative( path.at(-1) === '/' ? path.slice(0, -1) : path )
 			// console.log(type, path)
