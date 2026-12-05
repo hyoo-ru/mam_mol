@@ -53,10 +53,8 @@ namespace $ {
 		}
 
 		protected is_git(path: string) {
-			const mod = this.$.$mol_file.absolute( path )
-			const git_dir = mod.resolve( '.git' )
-
-			return git_dir.exists() && git_dir.type() === 'dir'
+			const git_dir = this.$.$mol_file.absolute( path ).resolve( '.git' ).path()
+			return $node.fs.statSync( git_dir, { throwIfNoEntry: false } )?.isDirectory() ?? false
 		}
 
 		@ $mol_action
