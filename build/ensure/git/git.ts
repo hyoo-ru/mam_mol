@@ -54,9 +54,6 @@ namespace $ {
 
 		protected is_git(path: string) {
 			const git_dir = this.$.$mol_file.absolute( path ).resolve( '.git' ).path()
-
-			// Читаем диск напрямую: вотчер игнорит скрытые папки и кэш .git мог протухнуть,
-			// а от этого зависит, делать ли git init и git remote add
 			return $node.fs.statSync( git_dir, { throwIfNoEntry: false } )?.isDirectory() ?? false
 		}
 
