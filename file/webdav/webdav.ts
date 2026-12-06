@@ -109,6 +109,7 @@ namespace $ {
 			size: 0,
 			atime: now,
 			mtime: now,
+			mtimeMs: now.getTime(),
 			ctime: now,
 		}
 
