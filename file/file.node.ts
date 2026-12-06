@@ -34,15 +34,14 @@ namespace $ {
 		protected watcher_error_count = 0
 
 		protected watcher_error(error: Error & { code?: string }) {
-			const removed = error.code === 'ENOENT'
-
-			// для root - логируем все, для остальных - кроме все отсутствия
 			// что б не заспамить лог, логируем только первый error, счетчик обнуляется при успешном рестарте вотчера
-			if ( (this.root() || ! removed) && this.watcher_error_count === 0) {
+			if ( this.watcher_error_count === 0) {
+				error.message += '\n' + this.path()
 				this.$.$mol_fail_log(error)
 				this.watcher_error_count++
 			}
-			return removed
+			const timeout = this.watcher_timeout()
+			return new $mol_after_timeout(timeout, $mol_wire_async(() => this.watcher(null)))
 		}
 
 		protected watcher_timeout() { return 10_000 }
@@ -51,27 +50,12 @@ namespace $ {
 		override watcher(reset?: null): null | { destructor(): void } {
 			const host = this.constructor as typeof $mol_file_base
 			const path = this.path()
-			const timeout = this.watcher_timeout()
-
-			// если вотчер упал, то до следующего запуска могут произойти изменения
-			// надо вызвать reset и сбросить дочерние, unknown - сбросит и path каждый его sub
-			if (reset === null) host.changed_add('unknown', path)
+			const root = this.root()
 
 			// Если папки/файла нет, watch упадет с ENOENT
-			// exists вызывать надо, что б пересоздавать вотчер при появлении папки или файла
-			//
-			// Но, если папку удалить и тут же создать, то exists может не успеть поменяться,
-			// несмотря на то, что родительский вотчер сделает дочерним reset
-			// watch умрет молча, перестанет посылать события
+			// Если папку удалить и тут же создать, watch умрет молча, перестанет посылать события
 			// поэтому трекать надо версию
-			try {
-				if (! this.version() ) return null
-			} catch {
-
-			}
-
-			// можно не делать, т.к. вернется пустой вотчер в catch ниже
-			// if (! this.exists()) return super.warcher()
+			try { this.version() } catch {}
 
 			let watcher
 
@@ -81,13 +65,19 @@ namespace $ {
 				this.watcher_error_count = 0
 			} catch (error: any) {
 				if ( ! (error instanceof Error) ) error = new Error('Unknown watch error',  {cause: error})
-				error.message += '\n' + path
-				this.watcher_error(error)
+				// если папки нет - просто ничего не вотчим, когда появится - сменится version
+				// Для root ENOENT = перезапуск вотчера, т.к. никто ему version не сбросит
+				if (! root && error.code === 'ENOENT') return super.watcher()
+
 				// Если создание упало с другой ошибкой - не ломаем работу mol_file, деградируем до не реактивной fs.
-				// В фоне пытаемся пересоздать вотчер раз в 30с
+				// В фоне пытаемся с таймаутом ресетить вотчер
 				// если вотчер перестали удерживать - таймер уничтожится
-				return new $mol_after_timeout(10_000, $mol_wire_async(() => this.watcher(null)))
+				return this.watcher_error(error)
 			}
+
+			// если ранее вотчер упал, то после перезапуска, т.к. могли произойти изменения,
+			// надо вызвать reset и сбросить дочерние, unknown - сбросит и path каждый его sub
+			if (reset === null) host.changed_add('unknown', path)
 
 			watcher.on('change', (type: 'change' | 'rename', name) => {
 				name = name?.toString() ?? ''
@@ -117,11 +107,18 @@ namespace $ {
 			let error_timeout: undefined | $mol_after_timeout
 
 			watcher.on('error', (error: Error & { code?: string }) => {
-				error.message += '\n' + path
-				// вотчер тут уже закрылся, close событие он не пошлет, надо инвалидировать кэш
-				// в macOS/Windows может асинхронно ENOENT бросить
-				if (! this.watcher_error(error) ) return
-				error_timeout = new $mol_after_timeout(timeout, $mol_wire_async(() => this.watcher(null)))
+				// В винде может асинхронно прийти error, в том числе и ENOENT
+				if (! root && error.code === 'ENOENT') {
+					// в случае ENOENT - сразу же ресетим себя,
+					// version точно поменяется, т.к. файл был (watcher запустился же), а теперь нет
+					// watcher перевычислится
+					host.changed_add('rename', path)
+					return
+				}
+				// Для root ENOENT = перезапуск вотчера, т.к. никто ему version не сбросит
+				// в остальных ошибках версия может остаться той же, поэтому создаем таймер с перезапуском watcher
+				// который отменится, если отписались от watcher
+				error_timeout = this.watcher_error(error)
 			})
 
 			return { destructor() {

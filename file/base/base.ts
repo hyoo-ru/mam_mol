@@ -3,6 +3,11 @@ namespace $ {
 	function version_grab(time: number | bigint = Date.now()) {
 		return time.toString( 36 ).toUpperCase()
 	}
+	function safe<Result>(cb: () => Result) {
+		try { return cb() } catch (error) {
+			if ($mol_fail_catch(error)) $mol_fail_log(error)
+		}
+	}
 
 	type Change_type = 'change' | 'rename' | 'unknown'
 
@@ -122,22 +127,15 @@ namespace $ {
 
 			const parents = new Set<$mol_file_base>()
 
-			const safe = (cb: () => void) => {
-				try { cb() } catch (error) {
-					if ($mol_fail_catch(error)) $mol_fail_log(error)
-				}
-			}
-
 			for (const [file, type] of this.changed) {
-				const maybe_renamed = type !== 'change'
-				safe(() => file.version(null, maybe_renamed))
+				safe(() => file.version(null))
 
 				// надо отресетить sub у родителей, только если файл создали/удалили
 				// rename, unknown - возможно создали/удалили
 				// change - точно нет
 				if (type === 'change') continue
 
-				const parent = file.parent()
+				const parent = file.parent() // parent не бросит exception, простой код
 				// если кто-то удерживает sub, mol_wire_probe вернет не undefined, только тогда и перечитываем
 				// reset нужно вызывать до parent.sub(null), т.к.
 				// если не создать file, а сразу вытянуть его exists
@@ -151,8 +149,9 @@ namespace $ {
 
 				if (type === 'rename') continue
 				// для unknown непонятно какой путь изменился, перечитываем всех чилдов
-				for (const sub of file.sub()) {
-					safe(() => sub.version(null, maybe_renamed))
+				const subs = safe(() => file.sub()) ?? []
+				for (const sub of subs) {
+					safe(() => sub.version(null))
 				}
 			}
 
@@ -226,12 +225,11 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		version(reset?: null, maybe_renamed?: boolean): string {
+		version(reset?: null): string {
 			const time = this.stat(reset === undefined ? reset : null)?.mtimeMs
 
 			let next = time ? version_grab(time) : ''
 			if (reset === undefined) return next
-			if (! maybe_renamed ) return next
 
 			const prev = $mol_wire_probe(() => this.version())
 			if (prev !== next) return next
