@@ -83,7 +83,12 @@ namespace $ {
 			// unlinkDir (rename), удалилась папка, ресетим ее
 			// stat у всех дочерних обновится сам, т.к. связан с parent.version()
 
-			this.changed.set(file, type)
+			let next_type = this.changed.get(file) ?? type
+			// приоритет: change < rename < unknown
+			// нельзя затереть тип с высшим приоритетом, если уже был записан в changed
+			if (next_type === 'change' && type !== 'change') next_type = type
+			if (next_type === 'rename' && type === 'unknown') next_type = type
+			this.changed.set(file, next_type)
 
 			if (! this.watching) return
 
