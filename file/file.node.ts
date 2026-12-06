@@ -40,14 +40,19 @@ namespace $ {
 				this.$.$mol_fail_log(error)
 				this.watcher_error_count++
 			}
-			const timeout = this.watcher_timeout()
-			return new $mol_after_timeout(timeout, $mol_wire_async(() => this.watcher(null)))
+
+			return this.watcher_reset_timer()
+		}
+
+		protected watcher_reset_timer() {
+			return new $mol_after_timeout(this.watcher_timeout(), $mol_wire_async(() => this.watcher(null)))
 		}
 
 		protected watcher_timeout() { return 10_000 }
 
 		@ $mol_mem
 		override watcher(reset?: null): null | { destructor(): void } {
+			// watcher запускается только на папках из-за вызова через parent
 			const host = this.constructor as typeof $mol_file_base
 			const path = this.path()
 			const root = this.root()
@@ -55,7 +60,9 @@ namespace $ {
 			// Если папки/файла нет, watch упадет с ENOENT
 			// Если папку удалить и тут же создать, watch умрет молча, перестанет посылать события
 			// поэтому трекать надо версию
-			try { this.version() } catch {}
+			try { this.version() } catch (e) {
+				if ($mol_promise_like(e)) $mol_fail_hidden(e)
+			}
 
 			let watcher
 
@@ -69,7 +76,7 @@ namespace $ {
 				// Для root ENOENT = перезапуск вотчера, т.к. никто ему version не сбросит
 				if (! root && error.code === 'ENOENT') return super.watcher()
 
-				// Если создание упало с другой ошибкой - не ломаем работу mol_file, деградируем до не реактивной fs.
+				// Если root или создание упало с другой ошибкой
 				// В фоне пытаемся с таймаутом ресетить вотчер
 				// если вотчер перестали удерживать - таймер уничтожится
 				return this.watcher_error(error)
@@ -93,36 +100,42 @@ namespace $ {
 				if( $node.path.sep === '\\' ) full_path = full_path.replace( /\\/g, '/' )
 				full_path = full_path.replace(/\/$/, '')
 
+				// за root никто не наблюдает, сброс version рута, если что-то похожее на самопереименование
+				// т.к. точно самопереименование не определить, то full_path тоже добавляем в changed далее
+				// Если для всех тут делать сброс, то будут лишние reset-ы у parent, если папка внутри поменялась с таким же именем
+				if (type === 'rename' && root && name === this.name()) {
+					host.changed_add(type, path)
+				}
+
 				// mv a/b a/b1
 				// a.watcher: rename "b" , rename "b1"
 				// b.watcher: rename "b", ловит собственное переименование перед смертью
 				// Собственное не отличить от не собственного, любое с name считаем не собственным,
-				// промах допускаем, parent отработает
+				// промах допускаем, parent отработает, кроме root, для него выше логика отработает
 				//
 				// name === '' в macOS kqueue, нельзя отличить собственное переименование и дочерние между собой
-				// 'unknown' передаем во flush, что б отресетил все дочерние тоже
+				// 'unknown' передаем во flush, что б отресетил все дочерние тоже, если это директория, там дальше разберутся
 				host.changed_add(! name ? 'unknown' : type, full_path)
 			})
 
-			let error_timeout: undefined | $mol_after_timeout
+			let error_timer: undefined | $mol_after_timeout
 
 			watcher.on('error', (error: Error & { code?: string }) => {
 				// В винде может асинхронно прийти error, в том числе и ENOENT
-				if (! root && error.code === 'ENOENT') {
+				if (error.code === 'ENOENT') {
 					// в случае ENOENT - сразу же ресетим себя,
 					// version точно поменяется, т.к. файл был (watcher запустился же), а теперь нет
 					// watcher перевычислится
 					host.changed_add('rename', path)
 					return
 				}
-				// Для root ENOENT = перезапуск вотчера, т.к. никто ему version не сбросит
-				// в остальных ошибках версия может остаться той же, поэтому создаем таймер с перезапуском watcher
+				// В остальных ошибках версия может остаться той же, поэтому создаем таймер с перезапуском watcher
 				// который отменится, если отписались от watcher
-				error_timeout = this.watcher_error(error)
+				error_timer = error_timer ?? this.watcher_error(error)
 			})
 
 			return { destructor() {
-				error_timeout?.destructor()
+				error_timer?.destructor()
 				watcher.close()
 			} }
 		}
