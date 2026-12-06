@@ -7,6 +7,8 @@ namespace $ {
 		size: number
 		atime: Date
 		mtime: Date
+		// mtimeMs имеет большее разрешение, чем mtime
+		mtimeMs: number | bigint
 		ctime: Date
 	}
 

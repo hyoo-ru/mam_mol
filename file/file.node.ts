@@ -16,6 +16,7 @@ namespace $ {
 			size: Number(stat.size),
 			atime: stat.atime,
 			mtime: stat.mtime,
+			mtimeMs: stat.mtimeMs,
 			ctime: stat.ctime
 		}
 	}
@@ -30,69 +31,103 @@ namespace $ {
 			return this.absolute<This>( $node.path.resolve( this.base, path ).replace( /\\/g , '/' ) )
 		}
 
+		protected watcher_error_count = 0
+
+		protected watcher_error(error: Error & { code?: string }) {
+			const removed = error.code === 'ENOENT'
+
+			// для root - логируем все, для остальных - кроме все отсутствия
+			// что б не заспамить лог, логируем только первый error, счетчик обнуляется при успешном рестарте вотчера
+			if ( (this.root() || ! removed) && this.watcher_error_count === 0) {
+				this.$.$mol_fail_log(error)
+				this.watcher_error_count++
+			}
+			return removed
+		}
+
+		protected watcher_timeout() { return 10_000 }
+
 		@ $mol_mem
 		override watcher(reset?: null): null | { destructor(): void } {
+			const host = this.constructor as typeof $mol_file_base
 			const path = this.path()
-			const root = this.root()
-			// Если папки/файла нет, watch упадет с ошибкой
-			// exists обратится к parent.version и parent.watcher
-			// Поэтому у root-папки и выше не надо вызывать exists, иначе поднимется выше base до корня диска
+			const timeout = this.watcher_timeout()
+
+			// если вотчер упал, то до следующего запуска могут произойти изменения
+			// надо вызвать reset и сбросить дочерние, unknown - сбросит и path каждый его sub
+			if (reset === null) host.changed_add('unknown', path)
+
+			// Если папки/файла нет, watch упадет с ENOENT
 			// exists вызывать надо, что б пересоздавать вотчер при появлении папки или файла
-			if (! root && ! this.exists() ) return super.watcher()
+			//
+			// Но, если папку удалить и тут же создать, то exists может не успеть поменяться,
+			// несмотря на то, что родительский вотчер сделает дочерним reset
+			// watch умрет молча, перестанет посылать события
+			// поэтому трекать надо версию
+			try {
+				if (! this.version() ) return null
+			} catch {
+
+			}
+
+			// можно не делать, т.к. вернется пустой вотчер в catch ниже
+			// if (! this.exists()) return super.warcher()
 
 			let watcher
-
-			const host = this.constructor as typeof $mol_file_base
-			// Если вотчер был вытянут, но упал/поднялся, могло что-то поменяться в это время, надо принудительно ресетить
-			if (reset === null) host.changed_add('rename', path)
 
 			try {
 				// Между exists и watch файл может удалиться, в любом случае надо обрабатывать ENOENT
 				watcher = $node.fs.watch( path )
+				this.watcher_error_count = 0
 			} catch (error: any) {
 				if ( ! (error instanceof Error) ) error = new Error('Unknown watch error',  {cause: error})
 				error.message += '\n' + path
-
-				if ( root || error.code !== 'ENOENT' ) {
-					this.$.$mol_fail_log(error)
-				}
-
-				// Если файла нет - вотчер не создается, создастся потом, когда exists поменяется на true.
+				this.watcher_error(error)
 				// Если создание упало с другой ошибкой - не ломаем работу mol_file, деградируем до не реактивной fs.
-
-				return super.watcher()
+				// В фоне пытаемся пересоздать вотчер раз в 30с
+				// если вотчер перестали удерживать - таймер уничтожится
+				return new $mol_after_timeout(10_000, $mol_wire_async(() => this.watcher(null)))
 			}
 
 			watcher.on('change', (type: 'change' | 'rename', name) => {
-				// в некоторых os name может быть пустым, но изменения были, нельзя игнорить, берем path тогда
-				// если в папке создался/удалился файл, то watch на папке может в name вернуть имя файла, а не папки
-				// В windows есть несколько ситуаций, когда watch вернет \\?\C:\.. в пути, это надо вырезать регуляркой
-				// https://github.com/nodejs/node/issues/62446#event-24300199150
-				// https://github.com/expo/expo/pull/48978#1
-				// https://github.com/nodejs/node/issues/65837#1
-				// https://github.com/nodejs/node/issues/61398#1
-				name = name?.toString().replace( /^[\\\/]*\?[\\\/]/, '' ) ?? ''
-				// windows может в некоторых версиях node вернуть абсолютный путь в name
-				let full_path = name && $node.path.isAbsolute(name) ? name : $node.path.join( path, name )
-				full_path = full_path.replace(/\\/g, '/')
-				host.changed_add(type, full_path)
+				name = name?.toString() ?? ''
+				// windows: снять namespaced-форму, иначе resolve вернёт её как есть и relative()
+				// приклеит \\?\C:\… к base. \\?\UNC\ нельзя срезать целиком — останется UNC\srv\share,
+				// а \\?\Volume{…}/GLOBALROOT не срезаем вовсе, чтоб не получить фантом внутри проекта
+				if( $node.path.sep === '\\' ) name = name
+					.replace( /^[\\\/]*\?[\\\/]UNC[\\\/]/i, '\\\\' )
+					.replace( /^[\\\/]*\?[\\\/](?=[a-zA-Z]:[\\\/])/, '' )
+
+		  		// windows может в некоторых версиях node вернуть абсолютный путь в name
+				let full_path = $node.path.isAbsolute(name) ? name : $node.path.join(path, name)
+				if( $node.path.sep === '\\' ) full_path = full_path.replace( /\\/g, '/' )
+				full_path = full_path.replace(/\/$/, '')
+
+				// mv a/b a/b1
+				// a.watcher: rename "b" , rename "b1"
+				// b.watcher: rename "b", ловит собственное переименование перед смертью
+				// Собственное не отличить от не собственного, любое с name считаем не собственным,
+				// промах допускаем, parent отработает
+				//
+				// name === '' в macOS kqueue, нельзя отличить собственное переименование и дочерние между собой
+				// 'unknown' передаем во flush, что б отресетил все дочерние тоже
+				host.changed_add(! name ? 'unknown' : type, full_path)
 			})
 
-			watcher.on('error', e => this.$.$mol_fail_log(e) )
+			let error_timeout: undefined | $mol_after_timeout
 
-			let destructed = false
-
-			watcher.on('close', () => {
-				// Если в процессе работы вотчер сам закрылся, надо его переоткрыть
-				if (! destructed) setTimeout(() => destructed ? null : $mol_wire_async(this).watcher(null), 500)
+			watcher.on('error', (error: Error & { code?: string }) => {
+				error.message += '\n' + path
+				// вотчер тут уже закрылся, close событие он не пошлет, надо инвалидировать кэш
+				// в macOS/Windows может асинхронно ENOENT бросить
+				if (! this.watcher_error(error) ) return
+				error_timeout = new $mol_after_timeout(timeout, $mol_wire_async(() => this.watcher(null)))
 			})
 
-			return {
-				destructor() {
-					destructed = true
-					watcher.close()
-				}
-			}
+			return { destructor() {
+				error_timeout?.destructor()
+				watcher.close()
+			} }
 		}
 
 		@ $mol_action

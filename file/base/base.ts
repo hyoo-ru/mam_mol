@@ -1,5 +1,11 @@
 namespace $ {
 
+	function version_grab(time: number | bigint = Date.now()) {
+		return time.toString( 36 ).toUpperCase()
+	}
+
+	type Change_type = 'change' | 'rename' | 'unknown'
+
 	export class $mol_file_base extends $mol_object {
 		
 		@ $mol_mem_key
@@ -34,45 +40,41 @@ namespace $ {
 			return base.startsWith(path) || this == this.parent()
 		}
 
+		// либо лишний mem или лишний stat при изменении watcher, перезапустившегося после ошибки watcher-а
+		// лучше пусть будет лишний stat, редкий кейс
+		// @ $mol_mem
+   		protected generation() {
+			this.watcher()
+			return this.version()
+		}
+
 		@ $mol_mem
 		protected stat(next? : $mol_file_stat | null, virt?: 'virt') {
 
 			const path = this.path()
-			const parent = this.parent()
 
-			// Отслеживать проверку наличия родительской папки не стоит до корня диска
-			// Лучше ограничить mam-ом
-			if ( ! this.root() ) {
-				/*
-				Если parent папка удалилась, надо ресетнуть все объекты в ней на любой глубине.
-				Например, rm -rf с последующим git pull: parent папка может удалиться, потом создасться,
-				а текущая папка успеет только удалиться до момента выполнения stat.
-				Поэтому parent.exists() не запустит перевычисления, нужна именно parent.version()
-
-				Однако, parent.version() меняется не только при удалении, будет ложное срабатывание
-				С этим придется мириться, красивого решения пока нет.
-				*/
-
-				parent.version()
-			}
-			parent.watcher()
+			// Отслеживать проверку наличия родительской папки не стоит до корня диска, только до root
+			// Важно, что б у parent смена watcher-а происходила с каждой сменой версии
+			// иначе может не перечитаться, в таких кейсах
+			// 1. rm -rf a; sleep 1 # b.exists: false, a.exists: false
+			// 2. mkdir a; sleep 1 # a.exists: true и его перевычисления больше его не будет, b.exists: false
+			// 3. mkdir a/b; sleep 1 # !!! b.exists: false
+			if (! this.root()) this.parent().generation()
 
 			if( virt ) return next ?? null
 			
 			return next ?? this.info(path)
 		}
 
-		protected static changed = new Set<$mol_file_base>
+		protected static changed = new Map<$mol_file_base, Change_type>
 
-		protected static frame = null as null | $mol_after_timeout
+		protected static frame = null as null | undefined | $mol_after_timeout
+		protected static watching = true
 
-		// path with unix slashes
-		protected static changed_add(type: 'change' | 'rename', path: string) {
-			if (/([\/\\]\.|___$)/.test( path )) return
-
-			const file = this.relative( path.at(-1) === '/' ? path.slice(0, -1) : path )
-			// console.log(type, path)
-
+		// type: 'unknown' - надо отресетить path и все его дочерние, т.к. вотчер точно не смог определить
+		// path - полный путь к измененной папке, всегда с unix слешами, на конце слеша нет
+		protected static changed_add(type: Change_type, path: string) {
+			const file = this.relative( path )
 			// add (change): добавился файл - у parent надо обновить список sub, если он был заюзан
 			// change, unlink (rename): обновился или удалился файл - ресетим
 			// addDir (change), добавилась папка, у parent обновляем список директорий в sub
@@ -80,13 +82,18 @@ namespace $ {
 
 			// unlinkDir (rename), удалилась папка, ресетим ее
 			// stat у всех дочерних обновится сам, т.к. связан с parent.version()
-			this.changed.add(file)
+
+			this.changed.set(file, type)
 
 			if (! this.watching) return
 
-			// throttle, пока события поступают не сбрасываем.
-			// аналог awaitWriteFinish из chokidar
-			// интервалы между change-сообщениями модифицируемого файла должны быть меньше watch_debounce
+			// Если каждый watch_debounce приходит хотя бы одно сообщение от вотчера,
+			// то flush никогда не выполнится, игнорим этот случай
+			//
+			// Однако, если тут сделать throttle и просто каждый 500 мс флашить - будут лишние рефреши,
+			// например, когда большой проект пулится внешней (внутренние вызовы юзают unwatched и в них нет такой проблемы)
+			// командой из гита и не консистентен
+			// Бандл будет пытаться пересобираться, в браузере будут рефреши и ошибки от сборки
 			this.frame?.destructor()
 			this.frame = new this.$.$mol_after_timeout(this.watch_debounce(), () => {
 				if (! this.watching) return
@@ -108,45 +115,52 @@ namespace $ {
 			// Пока run выполняется, изменения накапливаются, в конце run вызывается flush
 			// Пока применяются изменения, run должен ожидать конца flush
 
-			// file.reset тут нужно вызывать до parent.sub(null), т.к.
-			// если не создать file, а сразу вытянуть его exists
-			// в этом же тике создать его
-			// и сбросить file.parent.sub(null) до file.reset
-			// то parent.sub вернет старый список
-			// sub же поменяется на следующем тике, т.к. exists у file поменяется после reset
-			// при выполнении одного action, мы об этом не узнаем
-			// В отдельном цикле для оптимизации, что б не перечитывать один и тот же parent.sub несколько раз
 			const parents = new Set<$mol_file_base>()
-			for (const file of this.changed) {
-				try {
-					file.reset()
-				} catch (error) {
+
+			const safe = (cb: () => void) => {
+				try { cb() } catch (error) {
 					if ($mol_fail_catch(error)) $mol_fail_log(error)
 				}
-				const parent = file.parent()
-				// если никто не вытягивал sub, то и перечитывать не надо
-				if (! $mol_wire_probe(() => parent.sub()) ) continue
-				parents.add(parent)
 			}
 
-			for (const parent of parents) {
-				try {
-					// если файл добавили, а parent.sub где-то вытянули ранее, то parent никак не узнает про этот kid
-					// надо перечитать parent.sub
-					parent.sub(null)
-				} catch (error) {
-					if ($mol_fail_catch(error)) $mol_fail_log(error)
+			for (const [file, type] of this.changed) {
+				const maybe_renamed = type !== 'change'
+				safe(() => file.version(null, maybe_renamed))
+
+				// надо отресетить sub у родителей, только если файл создали/удалили
+				// rename, unknown - возможно создали/удалили
+				// change - точно нет
+				if (type === 'change') continue
+
+				const parent = file.parent()
+				// если кто-то удерживает sub, mol_wire_probe вернет не undefined, только тогда и перечитываем
+				// reset нужно вызывать до parent.sub(null), т.к.
+				// если не создать file, а сразу вытянуть его exists
+				// в этом же тике создать его
+				// и сбросить file.parent.sub(null) до file.reset
+				// то parent.sub вернет старый список
+				//
+				// sub же поменяется на следующем тике, т.к. exists у file поменяется после reset
+				// при выполнении одного action, мы об этом не узнаем
+				if ( $mol_wire_probe(() => parent.sub()) ) parents.add(parent)
+
+				if (type === 'rename') continue
+				// для unknown непонятно какой путь изменился, перечитываем всех чилдов
+				for (const sub of file.sub()) {
+					safe(() => sub.version(null, maybe_renamed))
 				}
+			}
+
+			// если файл добавили, а parent.sub где-то вытянули ранее, то parent никак не узнает про этот kid
+			// надо перечитать parent.sub
+			// отдельным циклом, что б не делать лишние sub(null) для одних и тех же путей
+			for (const parent of parents) {
+				safe( () => parent.sub(null) )
 			}
 
 			this.changed.clear()
 			this.watching = true
-
-			// this.watch_wd?.destructor()
-			// this.watch_wd = null
 		}
-
-		protected static watching = true
 
 		protected static lock = new $mol_lock
 
@@ -168,7 +182,7 @@ namespace $ {
 			на следующем перезапуске вызывается git pull, т.к.
 			с точки зрения реактивной системы hyoo/board еще не существует.
 			*/
-			this.changed.add(this.absolute(path))
+			this.changed.set(this.absolute(path), 'rename')
 		}
 	
 		// protected static watch_wd = null as null | $mol_after_timeout
@@ -192,24 +206,38 @@ namespace $ {
 			}
 		}
 
-		reset() {
-			this.version( null )
-		}
-
 		@ $mol_mem
 		modified() { return this.stat()?.mtime ?? null }
 
-		@ $mol_mem
-		version(reset?: null): string {
-			const prev = $mol_wire_probe(() => this.version())
-			let next = this.stat(reset)?.mtime.getTime().toString( 36 ).toUpperCase() ?? ''
+		static low_res_mtime() {
+			// a/b, watcher на a
+			// t1 = b.mtime
+			// mkdir a/b; rm -r a/b
+			// t2 = b.mtime
+			// может ли t1 === t2?
 			// разрешение у mtime: exfat - 10ms, fat32 - 2s, hfs+, ext3 - 1s
-			// и файл может поменяться второй раз быстро, а mtime останется старым
-			// если вотчер вызывает reset -> version(null) и mtime не поменялся,
-			// считаем, что версия все же поменялась
+			// пока никак не узнать какой resolution у mtime и может ли он при быстром удалении/создании не поменяться
+			return true
+		}
+
+		@ $mol_mem
+		version(reset?: null, maybe_renamed?: boolean): string {
+			const time = this.stat(reset === undefined ? reset : null)?.mtimeMs
+
+			let next = time ? version_grab(time) : ''
+			if (reset === undefined) return next
+			if (! maybe_renamed ) return next
+
+			const prev = $mol_wire_probe(() => this.version())
+			if (prev !== next) return next
+
+			// не знаем точно, поменялась папка/файл или нет из-за низкого разрешения mtime на некоторых системах
+			const low_res_mtime = (this.constructor as typeof $mol_file_base).low_res_mtime()
+			if (! low_res_mtime) return next
+			// Если low_res_mtime: true - считаем, что версия все же поменялась
 			// и вместо mtime берем текущее время
-			if (reset === null && prev === next) next = Date.now().toString( 36 ).toUpperCase()
-			return next
+
+			return version_grab()
 		}
 
 		protected info( path: string ) { return null as null | $mol_file_stat }
@@ -285,6 +313,7 @@ namespace $ {
 				size,
 				atime: now,
 				mtime: now,
+				mtimeMs: now.getTime(),
 				ctime: now,
 			} as const
 		}
@@ -299,7 +328,7 @@ namespace $ {
 				this.version()
 				target.parent().exists(true)
 				this.copy(to)
-				target.reset()
+				target.version(null)
 				return target
 			} catch (error) {
 				if ( $mol_fail_catch(error)) {
@@ -338,7 +367,7 @@ namespace $ {
 				this.drop()
 			}
 
-			this.reset()
+			this.version(null)
 
 			return next
 		}
