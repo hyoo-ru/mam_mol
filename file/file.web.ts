@@ -25,13 +25,7 @@ namespace $ {
 	
 				const mtime = last ? new Date(last) : new Date()
 	
-				return {
-					type: 'file',
-					size,
-					mtime,
-					atime: mtime,
-					ctime: mtime,
-				} as $mol_file_stat
+				return this.stat_make(size, mtime)
 
 			} catch (error) {
 				if (

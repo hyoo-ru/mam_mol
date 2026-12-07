@@ -45,30 +45,20 @@ namespace $ {
 			return base.startsWith(path) || this == this.parent()
 		}
 
-		// либо лишний mem или лишний stat при изменении watcher, перезапустившегося после ошибки watcher-а
-		// лучше пусть будет лишний stat, редкий кейс
-		// @ $mol_mem
-   		protected generation() {
-			this.watcher()
-			return this.version()
-		}
-
 		@ $mol_mem
 		protected stat(next? : $mol_file_stat | null, virt?: 'virt') {
-
 			const path = this.path()
 
 			// Отслеживать проверку наличия родительской папки не стоит до корня диска, только до root
-			// Важно, что б у parent смена watcher-а происходила с каждой сменой версии
-			// иначе может не перечитаться, в таких кейсах
-			// 1. rm -rf a; sleep 1 # b.exists: false, a.exists: false
-			// 2. mkdir a; sleep 1 # a.exists: true и его перевычисления больше его не будет, b.exists: false
-			// 3. mkdir a/b; sleep 1 # !!! b.exists: false
-			if (! this.root()) this.parent().generation()
+			// a/b
+			// rm -rf a; mkdir a # watcher пересоздался, у детей сбросился stat
+			// новый вотчер - всегда сброс stat у дочерних
+			if (! this.root()) this.parent().watcher()
 
 			if( virt ) return next ?? null
-			
-			return next ?? this.info(path)
+			if (next) return next
+
+			return this.info(path)
 		}
 
 		protected static changed = new Map<$mol_file_base, Change_type>
@@ -125,7 +115,9 @@ namespace $ {
 			// Пока run выполняется, изменения накапливаются, в конце run вызывается flush
 			// Пока применяются изменения, run должен ожидать конца flush
 
-			const parents = new Set<$mol_file_base>()
+			const resub = new Set<$mol_file_base>()
+
+			const rewatch = new Set<$mol_file_base>()
 
 			for (const [file, type] of this.changed) {
 				safe(() => file.version(null))
@@ -136,6 +128,15 @@ namespace $ {
 				if (type === 'change') continue
 
 				const parent = file.parent() // parent не бросит exception, простой код
+
+				// возможно самоудаление parent, вотчер не отличает, пришлет как подпапку,
+				// далее надо сбросить watcher и version
+				// a/a
+				// rm -r a/a # rename a
+				// или 
+				// rm -r a # rename a
+				if ( parent.name() === file.name() ) rewatch.add(parent)
+
 				// если кто-то удерживает sub, mol_wire_probe вернет не undefined, только тогда и перечитываем
 				// reset нужно вызывать до parent.sub(null), т.к.
 				// если не создать file, а сразу вытянуть его exists
@@ -145,7 +146,7 @@ namespace $ {
 				//
 				// sub же поменяется на следующем тике, т.к. exists у file поменяется после reset
 				// при выполнении одного action, мы об этом не узнаем
-				if ( $mol_wire_probe(() => parent.sub()) ) parents.add(parent)
+				if ( $mol_wire_probe(() => parent.sub()) ) resub.add(parent)
 
 				if (type === 'rename') continue
 				// для unknown непонятно какой путь изменился, перечитываем всех чилдов
@@ -155,10 +156,12 @@ namespace $ {
 				}
 			}
 
+			for (const parent of rewatch) parent.watcher(null)
+
 			// если файл добавили, а parent.sub где-то вытянули ранее, то parent никак не узнает про этот kid
 			// надо перечитать parent.sub
 			// отдельным циклом, что б не делать лишние sub(null) для одних и тех же путей
-			for (const parent of parents) {
+			for (const parent of resub) {
 				safe( () => parent.sub(null) )
 			}
 
@@ -309,16 +312,15 @@ namespace $ {
 		}
 
 		@ $mol_action
-		stat_make(size: number) {
-			const now = new Date()
+		stat_make(size: number, now = new Date()): $mol_file_stat {
 			return {
 				type: 'file',
 				size,
-				atime: now,
 				mtime: now,
 				mtimeMs: now.getTime(),
 				ctime: now,
-			} as const
+				birthtimeMs: now.getTime(),
+			}
 		}
 
 		@ $mol_mem_key
@@ -341,16 +343,7 @@ namespace $ {
 			return null
 		}
 
-		// static watch_root = ''
-
-		// static watcher_warned = false
-		watcher(): null | { destructor(): void } {
-			// const constructor = this.constructor as typeof $mol_file_base
-			// if (! constructor.watcher_warned) {
-			// 	console.warn(`${constructor}.watcher() not implemented`)
-			// 	constructor.watcher_warned = true
-			// }
-
+		watcher(reset?: null): null | { birthtime: number | bigint, destructor(): void } {
 			return null
 		}
 		
@@ -419,6 +412,7 @@ namespace $ {
 			if (! this.exists() ) return []
 			if ( this.type() !== 'dir') return []
 
+			// смена mtime - всегда добавление/удаление подпапки - перечитываем
 			this.version()
 
 			// Если дочерний file удалился, список надо обновить
