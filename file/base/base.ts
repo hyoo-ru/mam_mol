@@ -149,6 +149,9 @@ namespace $ {
 				if ( $mol_wire_probe(() => parent.sub()) ) resub.add(parent)
 
 				if (type === 'rename') continue
+
+				// неизвестно что случилось, может и самопереименование - ресетим watch
+				rewatch.add(file)
 				// для unknown непонятно какой путь изменился, перечитываем всех чилдов
 				const subs = safe(() => file.sub()) ?? []
 				for (const sub of subs) {
@@ -216,17 +219,6 @@ namespace $ {
 		@ $mol_mem
 		modified() { return this.stat()?.mtime ?? null }
 
-		static low_res_mtime() {
-			// a/b, watcher на a
-			// t1 = b.mtime
-			// mkdir a/b; rm -r a/b
-			// t2 = b.mtime
-			// может ли t1 === t2?
-			// разрешение у mtime: exfat - 10ms, fat32 - 2s, hfs+, ext3 - 1s
-			// пока никак не узнать какой resolution у mtime и может ли он при быстром удалении/создании не поменяться
-			return true
-		}
-
 		@ $mol_mem
 		version(reset?: null): string {
 			const time = this.stat(reset === undefined ? reset : null)?.mtimeMs
@@ -238,10 +230,17 @@ namespace $ {
 			if (prev !== next) return next
 
 			// не знаем точно, поменялась папка/файл или нет из-за низкого разрешения mtime на некоторых системах
-			const low_res_mtime = (this.constructor as typeof $mol_file_base).low_res_mtime()
-			if (! low_res_mtime) return next
-			// Если low_res_mtime: true - считаем, что версия все же поменялась
-			// и вместо mtime берем текущее время
+			// разрешение у mtime: exfat - 10ms, fat32 - 2s, hfs+, ext3 - 1s
+			//
+			// a/b, watcher на a
+			// t1 = b.mtime
+			// mkdir a/b; rm -r a/b
+			// t2 = b.mtime
+			// может ли t1 === t2?
+			//
+			// никак не узнать какой resolution у mtime и может ли он при быстром удалении/создании не поменяться
+			// если reset === null - это скорее всего сброс от вотчера в результате rename или change
+			// и скорее всего что-то поменялось в файле, поэтому новую версию возвращаем, вместо mtime берем текущее время
 
 			return version_grab()
 		}
@@ -412,8 +411,10 @@ namespace $ {
 			if (! this.exists() ) return []
 			if ( this.type() !== 'dir') return []
 
-			// смена mtime - всегда добавление/удаление подпапки - перечитываем
-			this.version()
+			// mkdir a/b # a.watcher сгенерит rename b
+			// в flush выполнится b.reset() и т.к. rename, выполнится b.parent().sub(null)
+			// в b.parent() нужно обновить version, т.к. новая подпапка - смена mtime у родительской папки
+			this.version(reset)
 
 			// Если дочерний file удалился, список надо обновить
 			return this.kids().filter(file => file.exists())

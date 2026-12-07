@@ -50,25 +50,26 @@ namespace $ {
 				// переименование детектится по смене birthtimeMs в stat
 				// смена версии != переименование, т.к. оно еще нужно для файлов, там важен mtime
 				// событие changed может тоже привести к смене mtime у наблюдаемой папки
-				birthtime = this.stat(reset)?.birthtimeMs ?? 0
-				// делаем поведение как при watch ниже, что б одинаковую логику заюзать в catch
-				if (! birthtime) throw Object.assign(new Error('Not found'), { code: 'ENOENT' } )
+				const stat = this.stat(reset)
+				// если не нашли, делаем поведение как при watch ниже, что б реюзать логику в catch
+				if (! stat) throw Object.assign(new Error('Not found'), { code: 'ENOENT' } )
 
-				// возвращаем тот же вотчер в результате смены stat, если не пересоздалась папка
-				// что б не делать еще один mem над birthtimeMs
-				// если reset - null, то точно надо пересоздавать вотчер, т.к. ресетит событие самопереименования
-				// т.к. гранулярность времени может быть 1с или обновляться ос асинхронно, то сравнение может врать
-				if (reset === undefined && prev?.birthtime === birthtime) return prev
+				birthtime = stat.birthtimeMs
 
-				// Не атомарно, файл может удалиться + свои ошибки могут быть, поэтому в try/catch
+				// если reset - null, то точно надо пересоздавать вотчер, т.к. ресет от события самопереименования
+				// если birthtime === 0 - ФС не отдаёт время создания (procfs, FUSE, NFS, ядро без statx), тоже надо пересоздавать
+				// стараемся лишний раз не пересоздавать watcher, что б stat не сбрасывался у множества детей
+				if (reset === undefined && birthtime && prev?.birthtime === birthtime) return prev
+
 				watcher = $node.fs.watch( path )
 			} catch (error: any) {
 				error.message += '\n' + this.path()
 				if (root || error.code !== 'ENOENT') this.$.$mol_fail_log(error)
-				// для рута при ошибке - выключается watch с концами
 
-				// ничего не делаем при ошибке, что б не спамить попытками воскресить вотчер
+				// для рута при ошибке - навсегда мертвый watcher
 				// юзер увидит ошибку в консоли и сам перезапустит
+				//
+				// для не рута, a/b: a.watcher -> flush -> b.version(null) -> b.stat(null) -> вотчер перевычислится
 				return super.watcher()
 			}
 
@@ -82,23 +83,27 @@ namespace $ {
 				if( $node.path.sep === '\\' ) name = name
 					.replace( /^[\\\/]*\?[\\\/]UNC[\\\/]/i, '\\\\' )
 					.replace( /^[\\\/]*\?[\\\/](?=[a-zA-Z]:[\\\/])/, '' )
+					.replace( /\\/g, '/' )
 
-		  		// windows может в некоторых версиях node вернуть абсолютный путь в name
-				let full_path = $node.path.isAbsolute(name) ? name : $node.path.join(path, name)
-				if( $node.path.sep === '\\' ) full_path = full_path.replace( /\\/g, '/' )
-				full_path = full_path.replace(/\/$/, '')
+				name = name.replace(/\/$/, '')
 
-				// name === '' в macOS kqueue, нельзя отличить собственное переименование и дочерние между собой
+				// если name === '', нельзя отличить собственное переименование и дочерние между собой
 				// 'unknown' передаем во flush, что б отресетил все дочерние тоже, если это директория, там дальше разберутся
-				host.changed_add(! name ? 'unknown' : type, full_path)
+				if (! name) return host.changed_add('unknown', path)
+
+				// windows может в некоторых версиях node вернуть абсолютный путь в name
+				const full_path = $node.path.isAbsolute(name) ? name : path + '/' + name
+
+				host.changed_add(type, full_path)
 			})
 
 			watcher.on('error', (error: Error & { code?: string }) => {
 				error.message += '\n' + this.path()
 				if (error.code !== 'ENOENT' || root) this.$.$mol_fail_log(error)
-				// base name добавляем, что б было как change выше, с join(path, name)
+				const name = this.name()
+				// base name добавляем, что б было как change выше с full_path в change
 				// в flush такие случаи - возможное самопереименование со сбросом watch
-				host.changed_add('rename', path + '/' + this.name())
+				host.changed_add('rename', ! name ? path : path + '/' + name)
 			})
 
 			return state
@@ -180,7 +185,7 @@ namespace $ {
 		protected override kids() {
 			const path = this.path()
 
-			try {
+			try {mol_fail_catch
 				const kids = $node.fs.readdirSync( path )
 					.filter( name => !/^\.+$/.test( name ) )
 					.map( name => this.resolve( name ) )
