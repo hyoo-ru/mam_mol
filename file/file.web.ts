@@ -23,7 +23,7 @@ namespace $ {
 	
 				const last = headers.get('Last-Modified')
 	
-				const mtime = last ? new Date(last) : new Date()
+				const mtime = last ? new Date(last).getTime() : Date.now()
 	
 				return this.stat_make(size, mtime)
 

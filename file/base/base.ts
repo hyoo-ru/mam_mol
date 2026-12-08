@@ -423,15 +423,22 @@ namespace $ {
 
 		@ $mol_mem
 		sub(reset?: null) {
+			// reset - null, если какой-то дочерний переименовался и родительской вотчер (т.е. текущий файл) это задетектил
 			if (! this.exists() ) return []
 			if ( this.type() !== 'dir') return []
 
-			// mkdir a/b # a.watcher сгенерит rename b
-			// в flush выполнится b.reset() и т.к. rename, выполнится b.parent().sub(null)
-			// в b.parent() нужно обновить version, т.к. новая подпапка - смена mtime у родительской папки
+			// подготовка: mkdir a; a.sub()
+			// mkdir a/b # a.watcher: rename b -> flush -> b.reset -> b.parent().sub(null)
+			// в a (b.parent()) нужно обновить version, т.к. новая подпапка - смена mtime у родительской папки
+			// version тут нужен, что б если родительский вотчер задетектил изменения в a - заставил его перечитать sub
 			this.version(reset)
 
-			// Если дочерний file удалился, список надо обновить
+			// если запросили a.sub и он пустой, без watcher будет некому мониторить изменения в a
+			// watcher может не запустится или пропустить события, тогда перечитывать kids будет только после смены version выше
+			this.watcher()
+
+			// Если дочерний file удалился (exists станет false), список надо обновить
+			// через watcher тоже сработает, но одного этого мало, т.к. watcher сработает асинхронно
 			return this.kids().filter(file => file.exists())
 		}
 
