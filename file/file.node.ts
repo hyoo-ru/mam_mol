@@ -9,14 +9,15 @@ namespace $ {
 		if (stat.isFile()) type = 'file'
 		if (stat.isSymbolicLink()) type = 'link'
 
-		if (! type) return $mol_fail( new Error(`Unsupported file type`) )
+		if (! type) return $mol_fail( new Error(`Unsupported file type`, { cause: { stat } }) )
 
 		return {
 			type, 
-			size: Number(stat.size),
-			atime: stat.atime,
-			mtime: stat.mtime,
-			ctime: stat.ctime
+			size: stat.size,
+			// на FAT32 mtimeMs — это счётчик с дискретностью 2с !
+			modified: stat.mtimeMs,
+			// на FAT32 birthtimeMs — это счётчик с дискретностью 10/100 мс
+			created: stat.birthtimeMs || stat.ctimeMs,
 		}
 	}
 
@@ -31,68 +32,82 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		override watcher(reset?: null): null | { destructor(): void } {
+		override watcher(reset?: null): null | { created: number | bigint, destructor(): void } {
+			// watcher запускается только на папках из-за вызова через parent
+			// не бросает exception
+			const host = this.constructor as typeof $mol_file_base
 			const path = this.path()
 			const root = this.root()
-			// Если папки/файла нет, watch упадет с ошибкой
-			// exists обратится к parent.version и parent.watcher
-			// Поэтому у root-папки и выше не надо вызывать exists, иначе поднимется выше base до корня диска
-			// exists вызывать надо, что б пересоздавать вотчер при появлении папки или файла
-			if (! root && ! this.exists() ) return super.watcher()
+
+			const prev = $mol_wire_probe(() => this.watcher())
 
 			let watcher
-
-			const host = this.constructor as typeof $mol_file_base
-			// Если вотчер был вытянут, но упал/поднялся, могло что-то поменяться в это время, надо принудительно ресетить
-			if (reset === null) host.changed_add('rename', path)
+			let created = 0 as number | bigint
 
 			try {
-				// Между exists и watch файл может удалиться, в любом случае надо обрабатывать ENOENT
+				// вотчер надо менять при переименовании папки
+				// пересоздание вотчера на каждое изменение stat не желательно, т.к. приведет к сбросу stat дочерних папок
+				// смена mtime - не значит, что вотчер надо пересоздавать
+				// смена версии != переименование, т.к. она может смениться по событию от вотчера, когда на диске не поменялось (плохая фс)
+				//
+				// если явно не передали reset = null, переименование детектится по смене birthtimeMs в stat
+				const stat = this.stat(reset)
+				// если не нашли, делаем поведение как при watch ниже, что б реюзать логику в catch
+				if (! stat) throw Object.assign(new Error('Not found'), { code: 'ENOENT' } )
+
+				created = stat.created
+
+				// если reset - null, то точно надо пересоздавать вотчер, т.к. ресет от события самопереименования
+				// если created === 0 - ФС не отдаёт время создания (procfs, FUSE, NFS, ядро без statx), тоже надо пересоздавать
+				// стараемся лишний раз не пересоздавать watcher, что б stat не сбрасывался у множества детей
+				if (reset === undefined && created && prev?.created === created) return prev
+
 				watcher = $node.fs.watch( path )
 			} catch (error: any) {
-				if ( ! (error instanceof Error) ) error = new Error('Unknown watch error',  {cause: error})
-				error.message += '\n' + path
+				error.message += '\n' + this.path()
+				if (root || error.code !== 'ENOENT') this.$.$mol_fail_log(error)
 
-				if ( root || error.code !== 'ENOENT' ) {
-					this.$.$mol_fail_log(error)
-				}
-
-				// Если файла нет - вотчер не создается, создастся потом, когда exists поменяется на true.
-				// Если создание упало с другой ошибкой - не ломаем работу mol_file, деградируем до не реактивной fs.
-
+				// для рута при ошибке - навсегда мертвый watcher
+				// юзер увидит ошибку в консоли и сам перезапустит
+				//
+				// для не рута, a/b: a.watcher -> flush -> b.version(null) -> b.stat(null) -> вотчер перевычислится
 				return super.watcher()
 			}
 
+			const state = { created, destructor: () => watcher.close() }
+
 			watcher.on('change', (type: 'change' | 'rename', name) => {
-				// в некоторых os name может быть пустым, но изменения были, нельзя игнорить, берем path тогда
-				// если в папке создался/удалился файл, то watch на папке может в name вернуть имя файла, а не папки
-				// В windows есть несколько ситуаций, когда watch вернет \\?\C:\.. в пути, это надо вырезать регуляркой
-				// https://github.com/nodejs/node/issues/62446#event-24300199150
-				// https://github.com/expo/expo/pull/48978#1
-				// https://github.com/nodejs/node/issues/65837#1
-				// https://github.com/nodejs/node/issues/61398#1
-				name = name?.toString().replace( /^[\\\/]*\?[\\\/]/, '' ) ?? ''
+				name = name?.toString() ?? ''
+				// windows: снять namespaced-форму, иначе resolve вернёт её как есть и relative()
+				// приклеит \\?\C:\… к base. \\?\UNC\ нельзя срезать целиком — останется UNC\srv\share,
+				// а \\?\Volume{…}/GLOBALROOT не срезаем вовсе, чтоб не получить фантом внутри проекта
+				if( $node.path.sep === '\\' ) name = name
+					.replace( /^[\\\/]*\?[\\\/]UNC[\\\/]/i, '\\\\' )
+					.replace( /^[\\\/]*\?[\\\/](?=[a-zA-Z]:[\\\/])/, '' )
+					.replace( /\\/g, '/' )
+
+				name = name.replace(/\/$/, '')
+
+				// если name === '', нельзя отличить собственное переименование и дочерние между собой
+				// 'unknown' передаем во flush, что б отресетил все дочерние тоже, если это директория, там дальше разберутся
+				if (! name) return host.changed_add('unknown', path)
+
 				// windows может в некоторых версиях node вернуть абсолютный путь в name
-				let full_path = name && $node.path.isAbsolute(name) ? name : $node.path.join( path, name )
-				full_path = full_path.replace(/\\/g, '/')
+				const full_path = $node.path.isAbsolute(name) ? name : path + '/' + name
+
 				host.changed_add(type, full_path)
 			})
 
-			watcher.on('error', e => this.$.$mol_fail_log(e) )
-
-			let destructed = false
-
-			watcher.on('close', () => {
-				// Если в процессе работы вотчер сам закрылся, надо его переоткрыть
-				if (! destructed) setTimeout(() => destructed ? null : $mol_wire_async(this).watcher(null), 500)
+			watcher.on('error', (error: Error & { code?: string }) => {
+				error.message += '\n' + this.path()
+				if (error.code !== 'ENOENT' || root) this.$.$mol_fail_log(error)
+				const name = this.name()
+				// base name добавляем, что б было как change выше с full_path в change
+				// в flush такие случаи - возможное самопереименование со сбросом watch
+				host.changed_add('rename', ! name ? path : path + '/' + name)
 			})
 
-			return {
-				destructor() {
-					destructed = true
-					watcher.close()
-				}
-			}
+			return state
 		}
 
 		@ $mol_action

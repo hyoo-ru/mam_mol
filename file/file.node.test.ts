@@ -16,7 +16,7 @@ namespace $ {
 
 				class File extends $mol_file_node {
 					override watcher() {
-						return { destructor() {} }
+						return { created: 0, destructor() {} }
 					}
 				}
 
