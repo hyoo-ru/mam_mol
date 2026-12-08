@@ -9,16 +9,15 @@ namespace $ {
 		if (stat.isFile()) type = 'file'
 		if (stat.isSymbolicLink()) type = 'link'
 
-		if (! type) return $mol_fail( new Error(`Unsupported file type`) )
+		if (! type) return $mol_fail( new Error(`Unsupported file type`, { cause: { stat } }) )
 
 		return {
 			type, 
-			size: Number(stat.size),
-			mtime: stat.mtime,
-			ctime: stat.ctime,
-
-			mtimeMs: stat.mtimeMs,
-			birthtimeMs: stat.birthtimeMs,
+			size: stat.size,
+			// на FAT32 mtimeMs — это счётчик с дискретностью 2с !
+			modified: stat.mtimeMs,
+			// на FAT32 birthtimeMs — это счётчик с дискретностью 10/100 мс
+			created: stat.birthtimeMs || stat.ctimeMs,
 		}
 	}
 
@@ -33,7 +32,7 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		override watcher(reset?: null): null | { birthtime: number | bigint, destructor(): void } {
+		override watcher(reset?: null): null | { created: number | bigint, destructor(): void } {
 			// watcher запускается только на папках из-за вызова через parent
 			// не бросает exception
 			const host = this.constructor as typeof $mol_file_base
@@ -43,23 +42,25 @@ namespace $ {
 			const prev = $mol_wire_probe(() => this.watcher())
 
 			let watcher
-			let birthtime = 0 as number | bigint
+			let created = 0 as number | bigint
 
 			try {
 				// вотчер надо менять при переименовании папки
-				// переименование детектится по смене birthtimeMs в stat
-				// смена версии != переименование, т.к. оно еще нужно для файлов, там важен mtime
-				// событие changed может тоже привести к смене mtime у наблюдаемой папки
+				// пересоздание вотчера на каждое изменение stat не желательно, т.к. приведет к сбросу stat дочерних папок
+				// смена mtime - не значит, что вотчер надо пересоздавать
+				// смена версии != переименование, т.к. она может смениться по событию от вотчера, когда на диске не поменялось (плохая фс)
+				//
+				// если явно не передали reset = null, переименование детектится по смене birthtimeMs в stat
 				const stat = this.stat(reset)
 				// если не нашли, делаем поведение как при watch ниже, что б реюзать логику в catch
 				if (! stat) throw Object.assign(new Error('Not found'), { code: 'ENOENT' } )
 
-				birthtime = stat.birthtimeMs
+				created = stat.created
 
 				// если reset - null, то точно надо пересоздавать вотчер, т.к. ресет от события самопереименования
-				// если birthtime === 0 - ФС не отдаёт время создания (procfs, FUSE, NFS, ядро без statx), тоже надо пересоздавать
+				// если created === 0 - ФС не отдаёт время создания (procfs, FUSE, NFS, ядро без statx), тоже надо пересоздавать
 				// стараемся лишний раз не пересоздавать watcher, что б stat не сбрасывался у множества детей
-				if (reset === undefined && birthtime && prev?.birthtime === birthtime) return prev
+				if (reset === undefined && created && prev?.created === created) return prev
 
 				watcher = $node.fs.watch( path )
 			} catch (error: any) {
@@ -73,7 +74,7 @@ namespace $ {
 				return super.watcher()
 			}
 
-			const state = { birthtime, destructor: () => watcher.close() }
+			const state = { created, destructor: () => watcher.close() }
 
 			watcher.on('change', (type: 'change' | 'rename', name) => {
 				name = name?.toString() ?? ''
@@ -185,7 +186,7 @@ namespace $ {
 		protected override kids() {
 			const path = this.path()
 
-			try {mol_fail_catch
+			try {
 				const kids = $node.fs.readdirSync( path )
 					.filter( name => !/^\.+$/.test( name ) )
 					.map( name => this.resolve( name ) )

@@ -1,8 +1,9 @@
 namespace $ {
 
-	function version_grab(time: number | bigint = Date.now()) {
+	function version_make(time: number | bigint = Date.now()) {
 		return time.toString( 36 ).toUpperCase()
 	}
+
 	function safe<Result>(cb: () => Result) {
 		try { return cb() } catch (error) {
 			if ($mol_fail_catch(error)) $mol_fail_log(error)
@@ -217,13 +218,30 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		modified() { return this.stat()?.mtime ?? null }
+		created() {
+			const stat = this.stat()
+			if (! stat) return null
+			// в linux ctime - change time, типа mtime, только без возможности повлиять со стороны юзера
+			// в других фс, где нет btime, юзаем ctime, скорее всего это время создания
+			// допускаем, что теряется точность btime
+			return new Date(Number(stat.created))
+		}
 
 		@ $mol_mem
-		version(reset?: null): string {
-			const time = this.stat(reset === undefined ? reset : null)?.mtimeMs
+		modified() {
+			const stat = this.stat()
+			if (! stat) return null
+			// допускаем, что теряется точность mtime
+			return new Date(Number(stat.modified))
+		}
 
-			let next = time ? version_grab(time) : ''
+		// version нужен, что б перечитывать buffer у файла, если данные поменялись
+		// перечитывать папку, если добавились/удалились файлы в ней (возможен промах, если файл только изменился, никак иначе)
+		// перезапускать watcher, если created поменялся с последнего запуска watcher
+		@ $mol_mem
+		version(reset?: null): string {
+			const stat = this.stat(reset === undefined ? reset : null)
+			const next = stat?.modified ? version_make(stat.modified) : ''
 			if (reset === undefined) return next
 
 			const prev = $mol_wire_probe(() => this.version())
@@ -231,18 +249,17 @@ namespace $ {
 
 			// не знаем точно, поменялась папка/файл или нет из-за низкого разрешения mtime на некоторых системах
 			// разрешение у mtime: exfat - 10ms, fat32 - 2s, hfs+, ext3 - 1s
-			//
+
+			// если reset === null - это скорее всего сброс от вотчера в результате rename или change
+			// и скорее всего что-то поменялось в папке, поэтому вместо mtime, берем текущее время, возвращаем новую версию
+
 			// a/b, watcher на a
 			// t1 = b.mtime
 			// mkdir a/b; rm -r a/b
 			// t2 = b.mtime
 			// может ли t1 === t2?
-			//
-			// никак не узнать какой resolution у mtime и может ли он при быстром удалении/создании не поменяться
-			// если reset === null - это скорее всего сброс от вотчера в результате rename или change
-			// и скорее всего что-то поменялось в файле, поэтому новую версию возвращаем, вместо mtime берем текущее время
 
-			return version_grab()
+			return version_make()
 		}
 
 		protected info( path: string ) { return null as null | $mol_file_stat }
@@ -311,14 +328,12 @@ namespace $ {
 		}
 
 		@ $mol_action
-		stat_make(size: number, now = new Date()): $mol_file_stat {
+		stat_make(size: number, now = new Date().getTime()): $mol_file_stat {
 			return {
 				type: 'file',
 				size,
-				mtime: now,
-				mtimeMs: now.getTime(),
-				ctime: now,
-				birthtimeMs: now.getTime(),
+				modified: now,
+				created: now,
 			}
 		}
 
@@ -342,7 +357,7 @@ namespace $ {
 			return null
 		}
 
-		watcher(reset?: null): null | { birthtime: number | bigint, destructor(): void } {
+		watcher(reset?: null): null | { created: number | bigint, destructor(): void } {
 			return null
 		}
 		

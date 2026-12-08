@@ -107,11 +107,10 @@ namespace $ {
 						if (Number.isNaN(stat.size)) stat.size = 0
 					}
 
-					if (name === 'D:getlastmodified') stat.mtime = new Date(text)
-					if (name === 'D:creationdate') stat.ctime = new Date(text)
+					if (name === 'D:getlastmodified') stat.modified = new Date(text).getTime()
+					if (name === 'D:creationdate') stat.created = new Date(text).getTime()
 				}
 			}
-			stat.mtimeMs = stat.birthtimeMs = stat.mtime.getTime()
 
 			return stat
 		}
