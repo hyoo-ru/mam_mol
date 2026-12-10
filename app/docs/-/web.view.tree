@@ -2887,7 +2887,7 @@ $giper_baza_app $mol_book2_catalog
 	spreads *
 		info <= Info $mol_frame
 			title \💨 Giper Encyclopedy
-			uri \https://page.hyoo.ru/#!=sy2u0y_9rb8zj
+			uri? <=> info_page? \https://page.hyoo.ru/#!=sy2u0y_9rb8zj
 		glob <= Glob $giper_baza_glob_book
 			addon_tools /
 				<= Spread_close
