@@ -31,6 +31,7 @@ namespace $ {
 			return this.absolute<This>( $node.path.resolve( this.base, path ).replace( /\\/g , '/' ) )
 		}
 
+		// reset = null - безусловно пересоздаем watcher
 		@ $mol_mem
 		override watcher(reset?: null): null | { created: number | bigint, destructor(): void } {
 			// watcher запускается только на папках из-за вызова через parent

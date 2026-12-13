@@ -1,15 +1,5 @@
 namespace $ {
 
-	function version_make(time: number | bigint = Date.now()) {
-		return time.toString( 36 ).toUpperCase()
-	}
-
-	function safe<Result>(cb: () => Result) {
-		try { return cb() } catch (error) {
-			if ($mol_fail_catch(error)) $mol_fail_log(error)
-		}
-	}
-
 	type Change_type = 'change' | 'rename' | 'unknown'
 
 	export class $mol_file_base extends $mol_object {
@@ -53,7 +43,8 @@ namespace $ {
 			// Отслеживать проверку наличия родительской папки не стоит до корня диска, только до root
 			// a/b
 			// rm -rf a; mkdir a # watcher пересоздался, у детей сбросился stat
-			// новый вотчер - всегда сброс stat у дочерних
+			// новый вотчер - всегда сброс stat у всех дочерних
+			// вотчер меняется, только когда parent пересоздается или восстанавливается после ошибки
 			if (! this.root()) this.parent().watcher()
 
 			if( virt ) return next ?? null
@@ -113,61 +104,38 @@ namespace $ {
 		static flush() {
 			// Пока flush работает, вотчер сюда не заходит, но может добавлять новые изменения
 			// на каждом перезапуске они применятся
-			// Пока run выполняется, изменения накапливаются, в конце run вызывается flush
-			// Пока применяются изменения, run должен ожидать конца flush
+			// Пока unwatched выполняется, изменения накапливаются, в конце unwatched вызывается flush
+			// Пока применяются изменения, unwatched должен ожидать конца flush
 
-			const resub = new Set<$mol_file_base>()
-
-			const rewatch = new Set<$mol_file_base>()
+			const parents = new Set<$mol_file_base>()
 
 			for (const [file, type] of this.changed) {
-				safe(() => file.version(null))
-
-				// надо отресетить sub у родителей, только если файл создали/удалили
-				// rename, unknown - возможно создали/удалили
-				// change - точно нет
-				if (type === 'change') continue
-
-				const parent = file.parent() // parent не бросит exception, простой код
-
-				// возможно самоудаление parent, вотчер не отличает, пришлет как подпапку,
-				// далее надо сбросить watcher и version
-				// a/a
-				// rm -r a/a # rename a
-				// или 
-				// rm -r a # rename a
-				if ( parent.name() === file.name() ) rewatch.add(parent)
-
-				// если кто-то удерживает sub, mol_wire_probe вернет не undefined, только тогда и перечитываем
-				// reset нужно вызывать до parent.sub(null), т.к.
-				// если не создать file, а сразу вытянуть его exists
-				// в этом же тике создать его
-				// и сбросить file.parent.sub(null) до file.reset
-				// то parent.sub вернет старый список
-				//
-				// sub же поменяется на следующем тике, т.к. exists у file поменяется после reset
-				// при выполнении одного action, мы об этом не узнаем
-				if ( $mol_wire_probe(() => parent.sub()) ) resub.add(parent)
-
-				if (type === 'rename') continue
-
-				// неизвестно что случилось, может и самопереименование - ресетим watch
-				rewatch.add(file)
-				// для unknown непонятно какой путь изменился, перечитываем всех чилдов
-				const subs = safe(() => file.sub()) ?? []
-				for (const sub of subs) {
-					safe(() => sub.version(null))
+				// если type === unknown, то file - это parent, в котором непонятно что поменялось
+				// одного reset недостаточно, надо сбросить stat у всех чилдов,
+				// для этого достаточно сбросить parent.watcher(null) от которого зависят childs stat, child version апнется 100%
+				if (type === 'unknown') {
+					file.watcher(null)
+					continue
 				}
-			}
 
-			for (const parent of rewatch) parent.watcher(null)
+				file.reset()
+				if (type === 'change') continue
+				// type: rename, unknown - создание, удаление, переименование
+
+				const parent = file.parent()
+				// если sub не юзается никем, то probe вернет undefined
+				if ( ! $mol_wire_probe(() => parent.sub()) ) continue
+
+				// надо parent-у сбросить version (sub сбросится автоматом), watcher останется прежним
+				// parent-ы могут повторяться, поэтому пишем в set и ресетим отдельным циклом,
+				// также потому, что надо сперва ресетить чилдов, что б sub получил актуальные exists
+
+				parents.add(parent)
+			}
 
 			// если файл добавили, а parent.sub где-то вытянули ранее, то parent никак не узнает про этот kid
-			// надо перечитать parent.sub
-			// отдельным циклом, что б не делать лишние sub(null) для одних и тех же путей
-			for (const parent of resub) {
-				safe( () => parent.sub(null) )
-			}
+			// сброс версии сбросит и parent.sub
+			for (const parent of parents) parent.reset()
 
 			this.changed.clear()
 			this.watching = true
@@ -236,30 +204,45 @@ namespace $ {
 		}
 
 		// version нужен, что б перечитывать buffer у файла, если данные поменялись
-		// перечитывать папку, если добавились/удалились файлы в ней (возможен промах, если файл только изменился, никак иначе)
-		// перезапускать watcher, если created поменялся с последнего запуска watcher
+		// перечитывать папку, если добавились/удалились файлы в ней (возможен промах, если файл только изменился)
+		// reset = null - явно апаем версию, это скорее всего сброс от вотчера в результате rename или change
 		@ $mol_mem
 		version(reset?: null): string {
-			const stat = this.stat(reset === undefined ? reset : null)
-			const next = stat?.modified ? version_make(stat.modified) : ''
-			if (reset === undefined) return next
-
 			const prev = $mol_wire_probe(() => this.version())
-			if (prev !== next) return next
+			const stat = this.stat(reset)
+			const next = stat?.modified ? this.version_make(stat.modified) : ''
 
-			// не знаем точно, поменялась папка/файл или нет из-за низкого разрешения mtime на некоторых системах
-			// разрешение у mtime: exfat - 10ms, fat32 - 2s, hfs+, ext3 - 1s
-
-			// если reset === null - это скорее всего сброс от вотчера в результате rename или change
-			// и скорее всего что-то поменялось в папке, поэтому вместо mtime, берем текущее время, возвращаем новую версию
-
-			// a/b, watcher на a
+			// mkdir -p a/b, watcher на a
 			// t1 = b.mtime
 			// mkdir a/b; rm -r a/b
 			// t2 = b.mtime
 			// может ли t1 === t2?
+			// может, не доверяем mtime (modified), смена содержимого каталога или файла != смена mtime
+			// разрешение у mtime: exfat - 10ms, fat32 - 2s, hfs+, ext3 - 1s
 
-			return version_make()
+			if (! prev ) return next
+			if (prev < next) return next
+
+			// если mtime не поменялся и мы не ресетим - возвращаем mtime version
+			if (reset === undefined && prev == next) return next
+
+			// не допускаем понижения версии
+			// если ранее версию меняли через reset: null, то она может быть > mtime,
+			// сломаются вычисления, зависящие от version, типа sub
+			// т.к. версия может смениться на прежнюю old -> new -> old
+
+			return this.version_make()
+		}
+
+		protected version_make(time: number | bigint = Date.now()) {
+			return time.toString( 36 ).toUpperCase()
+		}
+
+		reset() {
+			try { this.version(null) } catch (error) {
+				if ($mol_promise_like(error)) $mol_fail_hidden(error)
+				$mol_fail_log(error)
+			}
 		}
 
 		protected info( path: string ) { return null as null | $mol_file_stat }
@@ -422,23 +405,28 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		sub(reset?: null) {
-			// reset - null, если какой-то дочерний переименовался и родительской вотчер (т.е. текущий файл) это задетектил
+		sub() {
 			if (! this.exists() ) return []
 			if ( this.type() !== 'dir') return []
 
-			// подготовка: mkdir a; a.sub()
-			// mkdir a/b # a.watcher: rename b -> flush -> b.reset -> b.parent().sub(null)
-			// в a (b.parent()) нужно обновить version, т.к. новая подпапка - смена mtime у родительской папки
-			// version тут нужен, что б если родительский вотчер задетектил изменения в a - заставил его перечитать sub
-			this.version(reset)
+			// смена version у папки - всегда перечитываем содержимое
+			// version меняется при rename событии от parent или rename от дочернего
+			// подготовка: mkdir a
+			// вытянули a.sub()
+			// mkdir a/b
+			// a.watcher: rename b -> b.reset -> b.parent.reset
+			this.version()
 
-			// если запросили a.sub и он пустой, без watcher будет некому мониторить изменения в a
-			// watcher может не запустится или пропустить события, тогда перечитывать kids будет только после смены version выше
+			// удерживаем свой watch, что б перевычислялся sub при добавлении файла
+			// было: mkdir -p a/b
+			// вытянули a.sub()[0].sub()
+			// создали: touch a/b/с
+			// b.watcher -> rename c -> c.reset -> c.parent.reset -> b.version changed -> sub
 			this.watcher()
 
+			// exists что б частично работало без watcher,
+			// пытаемся поддерживать работу и без вотчера, т.к. вотчер запаздывает и вообще может не запустится
 			// Если дочерний file удалился (exists станет false), список надо обновить
-			// через watcher тоже сработает, но одного этого мало, т.к. watcher сработает асинхронно
 			return this.kids().filter(file => file.exists())
 		}
 
