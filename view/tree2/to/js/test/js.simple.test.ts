@@ -106,7 +106,9 @@ sub
 						Bar $mol_object
 							baz $mol_object
 				`)
-			}, 'Sub component must be named at `.view.tree#4:12/11`, use baz <= Name $mol_object' )
+			}, `Sub component must be named at \`.view.tree#4:12/11\`, use \`baz\` <= Name \`$mol_object\`
+$mol_object
+.view.tree#3:11/11 at .view.tree#3:7/3` )
 		},
 
 		'simple two classes'( $ ) {
