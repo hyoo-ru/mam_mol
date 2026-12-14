@@ -330,7 +330,7 @@ namespace $ {
 				this.version()
 				target.parent().exists(true)
 				this.copy(to)
-				target.version(null)
+				target.reset()
 				return target
 			} catch (error) {
 				if ( $mol_fail_catch(error)) {
@@ -360,7 +360,7 @@ namespace $ {
 				this.drop()
 			}
 
-			this.version(null)
+			this.reset()
 
 			return next
 		}

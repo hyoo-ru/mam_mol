@@ -71,7 +71,7 @@ namespace $ {
 				// для рута при ошибке - навсегда мертвый watcher
 				// юзер увидит ошибку в консоли и сам перезапустит
 				//
-				// для не рута, a/b: a.watcher -> flush -> b.version(null) -> b.stat(null) -> вотчер перевычислится
+				// для не рута, a/b: a.watcher -> flush -> b.reset() -> b.stat(null) -> вотчер перевычислится
 				return super.watcher()
 			}
 
