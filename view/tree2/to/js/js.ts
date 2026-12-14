@@ -205,6 +205,10 @@ namespace $ {
 						const bind = over.kids[0]
 						if( bind.type === '=>' ) continue
 
+						if( $mol_view_tree2_class_match( bind ) ) return this.$mol_fail(
+							err`Sub component must be named at ${bind.span}, use ${ over.type } <= Name ${ bind.type }`
+						)
+
 						const over_name = name_of.call(this, over )
 
 						const body = [
