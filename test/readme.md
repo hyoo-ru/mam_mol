@@ -17,7 +17,15 @@ $mol_test({
 ## Running tests
 
 Tests are files with a `*.test.*` tag. They live next to the code, or, when there are many test files, in a separate
-`test/` directory — so that they are not mixed with the modules that contain the code.
+`test/` directory — a module of its own, so that the tests are not mixed with the modules that contain the code.
+To bundle and run such a test module together with the code, put a `<name>.meta.tree` next to the main module
+with an `include` of the relative path to the test directory:
+
+```
+include \mol/file/test
+```
+
+See `mol/file/file.meta.tree` and `mol/view/tree2/to/js/js.meta.tree`.
 
 Tests are bundled and run by MAM. Run from the root of the mam repository:
 
