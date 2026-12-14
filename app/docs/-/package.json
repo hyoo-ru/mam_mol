@@ -158,6 +158,8 @@
     "$mol_charset_encode",
     "$mol_charset_buffer",
     "$mol_file_transaction",
+    "$node_modules_mol",
+    "$node_modules",
     "$mol_hotkey",
     "$mol_hotkey2",
     "$mol_keyboard_code",

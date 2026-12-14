@@ -5099,46 +5099,49 @@ var $;
         }
         stat(next, virt) {
             const path = this.path();
-            const parent = this.parent();
-            // Отслеживать проверку наличия родительской папки не стоит до корня диска
-            // Лучше ограничить mam-ом
-            if (!this.root()) {
-                /*
-                Если parent папка удалилась, надо ресетнуть все объекты в ней на любой глубине.
-                Например, rm -rf с последующим git pull: parent папка может удалиться, потом создасться,
-                а текущая папка успеет только удалиться до момента выполнения stat.
-                Поэтому parent.exists() не запустит перевычисления, нужна именно parent.version()
-
-                Однако, parent.version() меняется не только при удалении, будет ложное срабатывание
-                С этим придется мириться, красивого решения пока нет.
-                */
-                parent.version();
-            }
-            parent.watcher();
+            // Отслеживать проверку наличия родительской папки не стоит до корня диска, только до root
+            // a/b
+            // rm -rf a; mkdir a # watcher пересоздался, у детей сбросился stat
+            // новый вотчер - всегда сброс stat у всех дочерних
+            // вотчер меняется, только когда parent пересоздается или восстанавливается после ошибки
+            if (!this.root())
+                this.parent().watcher();
             if (virt)
                 return next ?? null;
-            return next ?? this.info(path);
+            if (next)
+                return next;
+            return this.info(path);
         }
-        static changed = new Set;
+        static changed = new Map;
         static frame = null;
-        // path with unix slashes
+        static watching = true;
+        // type: 'unknown' - надо отресетить path и все его дочерние, т.к. вотчер точно не смог определить
+        // path - полный путь к измененной папке, всегда с unix слешами, на конце слеша нет
         static changed_add(type, path) {
-            if (/([\/\\]\.|___$)/.test(path))
-                return;
-            const file = this.relative(path.at(-1) === '/' ? path.slice(0, -1) : path);
-            // console.log(type, path)
+            const file = this.relative(path);
             // add (change): добавился файл - у parent надо обновить список sub, если он был заюзан
             // change, unlink (rename): обновился или удалился файл - ресетим
             // addDir (change), добавилась папка, у parent обновляем список директорий в sub
             // дочерние ресетим
             // unlinkDir (rename), удалилась папка, ресетим ее
             // stat у всех дочерних обновится сам, т.к. связан с parent.version()
-            this.changed.add(file);
+            let next_type = this.changed.get(file) ?? type;
+            // приоритет: change < rename < unknown
+            // нельзя затереть тип с высшим приоритетом, если уже был записан в changed
+            if (next_type === 'change' && type !== 'change')
+                next_type = type;
+            if (next_type === 'rename' && type === 'unknown')
+                next_type = type;
+            this.changed.set(file, next_type);
             if (!this.watching)
                 return;
-            // throttle, пока события поступают не сбрасываем.
-            // аналог awaitWriteFinish из chokidar
-            // интервалы между change-сообщениями модифицируемого файла должны быть меньше watch_debounce
+            // Если каждый watch_debounce приходит хотя бы одно сообщение от вотчера,
+            // то flush никогда не выполнится, игнорим этот случай
+            //
+            // Однако, если тут сделать throttle и просто каждый 500 мс флашить - будут лишние рефреши,
+            // например, когда большой проект пулится внешней (внутренние вызовы юзают unwatched и в них нет такой проблемы)
+            // командой из гита и не консистентен
+            // Бандл будет пытаться пересобираться, в браузере будут рефреши и ошибки от сборки
             this.frame?.destructor();
             this.frame = new this.$.$mol_after_timeout(this.watch_debounce(), () => {
                 if (!this.watching)
@@ -5155,48 +5158,37 @@ var $;
         static flush() {
             // Пока flush работает, вотчер сюда не заходит, но может добавлять новые изменения
             // на каждом перезапуске они применятся
-            // Пока run выполняется, изменения накапливаются, в конце run вызывается flush
-            // Пока применяются изменения, run должен ожидать конца flush
-            // file.reset тут нужно вызывать до parent.sub(null), т.к.
-            // если не создать file, а сразу вытянуть его exists
-            // в этом же тике создать его
-            // и сбросить file.parent.sub(null) до file.reset
-            // то parent.sub вернет старый список
-            // sub же поменяется на следующем тике, т.к. exists у file поменяется после reset
-            // при выполнении одного action, мы об этом не узнаем
-            // В отдельном цикле для оптимизации, что б не перечитывать один и тот же parent.sub несколько раз
+            // Пока unwatched выполняется, изменения накапливаются, в конце unwatched вызывается flush
+            // Пока применяются изменения, unwatched должен ожидать конца flush
             const parents = new Set();
-            for (const file of this.changed) {
-                try {
-                    file.reset();
+            for (const [file, type] of this.changed) {
+                // если type === unknown, то file - это parent, в котором непонятно что поменялось
+                // одного reset недостаточно, надо сбросить stat у всех чилдов,
+                // для этого достаточно сбросить parent.watcher(null) от которого зависят childs stat, child version апнется 100%
+                if (type === 'unknown') {
+                    file.watcher(null);
+                    continue;
                 }
-                catch (error) {
-                    if ($mol_fail_catch(error))
-                        $mol_fail_log(error);
-                }
+                file.reset();
+                if (type === 'change')
+                    continue;
+                // type: rename, unknown - создание, удаление, переименование
                 const parent = file.parent();
-                // если никто не вытягивал sub, то и перечитывать не надо
+                // если sub не юзается никем, то probe вернет undefined
                 if (!$mol_wire_probe(() => parent.sub()))
                     continue;
+                // надо parent-у сбросить version (sub сбросится автоматом), watcher останется прежним
+                // parent-ы могут повторяться, поэтому пишем в set и ресетим отдельным циклом,
+                // также потому, что надо сперва ресетить чилдов, что б sub получил актуальные exists
                 parents.add(parent);
             }
-            for (const parent of parents) {
-                try {
-                    // если файл добавили, а parent.sub где-то вытянули ранее, то parent никак не узнает про этот kid
-                    // надо перечитать parent.sub
-                    parent.sub(null);
-                }
-                catch (error) {
-                    if ($mol_fail_catch(error))
-                        $mol_fail_log(error);
-                }
-            }
+            // если файл добавили, а parent.sub где-то вытянули ранее, то parent никак не узнает про этот kid
+            // сброс версии сбросит и parent.sub
+            for (const parent of parents)
+                parent.reset();
             this.changed.clear();
             this.watching = true;
-            // this.watch_wd?.destructor()
-            // this.watch_wd = null
         }
-        static watching = true;
         static lock = new $mol_lock;
         static watch_off(path) {
             this.watching = false;
@@ -5214,7 +5206,7 @@ var $;
             на следующем перезапуске вызывается git pull, т.к.
             с точки зрения реактивной системы hyoo/board еще не существует.
             */
-            this.changed.add(this.absolute(path));
+            this.changed.set(this.absolute(path), 'rename');
         }
         // protected static watch_wd = null as null | $mol_after_timeout
         static unwatched(side_effect, affected_dir) {
@@ -5235,21 +5227,61 @@ var $;
                 $mol_fail_hidden(e);
             }
         }
-        reset() {
-            this.version(null);
+        created() {
+            const stat = this.stat();
+            if (!stat)
+                return null;
+            // в linux ctime - change time, типа mtime, только без возможности повлиять со стороны юзера
+            // в других фс, где нет btime, юзаем ctime, скорее всего это время создания
+            // допускаем, что теряется точность btime
+            return new Date(Number(stat.created));
         }
-        modified() { return this.stat()?.mtime ?? null; }
+        modified() {
+            const stat = this.stat();
+            if (!stat)
+                return null;
+            // допускаем, что теряется точность mtime
+            return new Date(Number(stat.modified));
+        }
+        // version нужен, что б перечитывать buffer у файла, если данные поменялись
+        // перечитывать папку, если добавились/удалились файлы в ней (возможен промах, если файл только изменился)
+        // reset = null - явно апаем версию, это скорее всего сброс от вотчера в результате rename или change
         version(reset) {
             const prev = $mol_wire_probe(() => this.version());
-            let next = this.stat(reset)?.mtime.getTime().toString(36).toUpperCase() ?? '';
+            const stat = this.stat(reset);
+            const next = stat?.modified ? this.version_make(stat.modified) : '';
+            // mkdir -p a/b, watcher на a
+            // t1 = b.mtime
+            // mkdir a/b; rm -r a/b
+            // t2 = b.mtime
+            // может ли t1 === t2?
+            // может, не доверяем mtime (modified), смена содержимого каталога или файла != смена mtime
             // разрешение у mtime: exfat - 10ms, fat32 - 2s, hfs+, ext3 - 1s
-            // и файл может поменяться второй раз быстро, а mtime останется старым
-            // если вотчер вызывает reset -> version(null) и mtime не поменялся,
-            // считаем, что версия все же поменялась
-            // и вместо mtime берем текущее время
-            if (reset === null && prev === next)
-                next = Date.now().toString(36).toUpperCase();
-            return next;
+            if (!prev)
+                return next;
+            if (prev < next)
+                return next;
+            // если mtime не поменялся и мы не ресетим - возвращаем mtime version
+            if (reset === undefined && prev == next)
+                return next;
+            // не допускаем понижения версии
+            // если ранее версию меняли через reset: null, то она может быть > mtime,
+            // сломаются вычисления, зависящие от version, типа sub
+            // т.к. версия может смениться на прежнюю old -> new -> old
+            return this.version_make();
+        }
+        version_make(time = Date.now()) {
+            return time.toString(36).toUpperCase();
+        }
+        reset() {
+            try {
+                this.version(null);
+            }
+            catch (error) {
+                if ($mol_promise_like(error))
+                    $mol_fail_hidden(error);
+                $mol_fail_log(error);
+            }
         }
         info(path) { return null; }
         ensure() { }
@@ -5299,14 +5331,12 @@ var $;
             this.write(next);
             return next;
         }
-        stat_make(size) {
-            const now = new Date();
+        stat_make(size, now = new Date().getTime()) {
             return {
                 type: 'file',
                 size,
-                atime: now,
-                mtime: now,
-                ctime: now,
+                modified: now,
+                created: now,
             };
         }
         clone(to) {
@@ -5327,14 +5357,7 @@ var $;
             }
             return null;
         }
-        // static watch_root = ''
-        // static watcher_warned = false
-        watcher() {
-            // const constructor = this.constructor as typeof $mol_file_base
-            // if (! constructor.watcher_warned) {
-            // 	console.warn(`${constructor}.watcher() not implemented`)
-            // 	constructor.watcher_warned = true
-            // }
+        watcher(reset) {
             return null;
         }
         exists(next) {
@@ -5387,13 +5410,27 @@ var $;
                 return next;
             }
         }
-        sub(reset) {
+        sub() {
             if (!this.exists())
                 return [];
             if (this.type() !== 'dir')
                 return [];
+            // смена version у папки - всегда перечитываем содержимое
+            // version меняется при rename событии от parent или rename от дочернего
+            // подготовка: mkdir a
+            // вытянули a.sub()
+            // mkdir a/b
+            // a.watcher: rename b -> b.reset -> b.parent.reset
             this.version();
-            // Если дочерний file удалился, список надо обновить
+            // удерживаем свой watch, что б перевычислялся sub при добавлении файла
+            // было: mkdir -p a/b
+            // вытянули a.sub()[0].sub()
+            // создали: touch a/b/с
+            // b.watcher -> rename c -> c.reset -> c.parent.reset -> b.version changed -> sub
+            this.watcher();
+            // exists что б частично работало без watcher,
+            // пытаемся поддерживать работу и без вотчера, т.к. вотчер запаздывает и вообще может не запустится
+            // Если дочерний file удалился (exists станет false), список надо обновить
             return this.kids().filter(file => file.exists());
         }
         resolve(path) {
@@ -5443,6 +5480,9 @@ var $;
     __decorate([
         $mol_mem
     ], $mol_file_base.prototype, "stat", null);
+    __decorate([
+        $mol_mem
+    ], $mol_file_base.prototype, "created", null);
     __decorate([
         $mol_mem
     ], $mol_file_base.prototype, "modified", null);
@@ -5518,13 +5558,14 @@ var $;
         if (stat.isSymbolicLink())
             type = 'link';
         if (!type)
-            return $mol_fail(new Error(`Unsupported file type`));
+            return $mol_fail(new Error(`Unsupported file type`, { cause: { stat } }));
         return {
             type,
-            size: Number(stat.size),
-            atime: stat.atime,
-            mtime: stat.mtime,
-            ctime: stat.ctime
+            size: stat.size,
+            // на FAT32 mtimeMs — это счётчик с дискретностью 2с !
+            modified: stat.mtimeMs,
+            // на FAT32 birthtimeMs — это счётчик с дискретностью 10/100 мс
+            created: stat.birthtimeMs || stat.ctimeMs,
         };
     }
     function $mol_file_node_buffer_normalize(buf) {
@@ -5535,62 +5576,75 @@ var $;
         static relative(path) {
             return this.absolute($node.path.resolve(this.base, path).replace(/\\/g, '/'));
         }
+        // reset = null - безусловно пересоздаем watcher
         watcher(reset) {
+            // watcher запускается только на папках из-за вызова через parent
+            // не бросает exception
+            const host = this.constructor;
             const path = this.path();
             const root = this.root();
-            // Если папки/файла нет, watch упадет с ошибкой
-            // exists обратится к parent.version и parent.watcher
-            // Поэтому у root-папки и выше не надо вызывать exists, иначе поднимется выше base до корня диска
-            // exists вызывать надо, что б пересоздавать вотчер при появлении папки или файла
-            if (!root && !this.exists())
-                return super.watcher();
+            const prev = $mol_wire_probe(() => this.watcher());
             let watcher;
-            const host = this.constructor;
-            // Если вотчер был вытянут, но упал/поднялся, могло что-то поменяться в это время, надо принудительно ресетить
-            if (reset === null)
-                host.changed_add('rename', path);
+            let created = 0;
             try {
-                // Между exists и watch файл может удалиться, в любом случае надо обрабатывать ENOENT
+                // вотчер надо менять при переименовании папки
+                // пересоздание вотчера на каждое изменение stat не желательно, т.к. приведет к сбросу stat дочерних папок
+                // смена mtime - не значит, что вотчер надо пересоздавать
+                // смена версии != переименование, т.к. она может смениться по событию от вотчера, когда на диске не поменялось (плохая фс)
+                //
+                // если явно не передали reset = null, переименование детектится по смене birthtimeMs в stat
+                const stat = this.stat(reset);
+                // если не нашли, делаем поведение как при watch ниже, что б реюзать логику в catch
+                if (!stat)
+                    throw Object.assign(new Error('Not found'), { code: 'ENOENT' });
+                created = stat.created;
+                // если reset - null, то точно надо пересоздавать вотчер, т.к. ресет от события самопереименования
+                // если created === 0 - ФС не отдаёт время создания (procfs, FUSE, NFS, ядро без statx), тоже надо пересоздавать
+                // стараемся лишний раз не пересоздавать watcher, что б stat не сбрасывался у множества детей
+                if (reset === undefined && created && prev?.created === created)
+                    return prev;
                 watcher = $node.fs.watch(path);
             }
             catch (error) {
-                if (!(error instanceof Error))
-                    error = new Error('Unknown watch error', { cause: error });
-                error.message += '\n' + path;
-                if (root || error.code !== 'ENOENT') {
+                error.message += '\n' + this.path();
+                if (root || error.code !== 'ENOENT')
                     this.$.$mol_fail_log(error);
-                }
-                // Если файла нет - вотчер не создается, создастся потом, когда exists поменяется на true.
-                // Если создание упало с другой ошибкой - не ломаем работу mol_file, деградируем до не реактивной fs.
+                // для рута при ошибке - навсегда мертвый watcher
+                // юзер увидит ошибку в консоли и сам перезапустит
+                //
+                // для не рута, a/b: a.watcher -> flush -> b.reset() -> b.stat(null) -> вотчер перевычислится
                 return super.watcher();
             }
+            const state = { created, destructor: () => watcher.close() };
             watcher.on('change', (type, name) => {
-                // в некоторых os name может быть пустым, но изменения были, нельзя игнорить, берем path тогда
-                // если в папке создался/удалился файл, то watch на папке может в name вернуть имя файла, а не папки
-                // В windows есть несколько ситуаций, когда watch вернет \\?\C:\.. в пути, это надо вырезать регуляркой
-                // https://github.com/nodejs/node/issues/62446#event-24300199150
-                // https://github.com/expo/expo/pull/48978#1
-                // https://github.com/nodejs/node/issues/65837#1
-                // https://github.com/nodejs/node/issues/61398#1
-                name = name?.toString().replace(/^[\\\/]*\?[\\\/]/, '') ?? '';
+                name = name?.toString() ?? '';
+                // windows: снять namespaced-форму, иначе resolve вернёт её как есть и relative()
+                // приклеит \\?\C:\… к base. \\?\UNC\ нельзя срезать целиком — останется UNC\srv\share,
+                // а \\?\Volume{…}/GLOBALROOT не срезаем вовсе, чтоб не получить фантом внутри проекта
+                if ($node.path.sep === '\\')
+                    name = name
+                        .replace(/^[\\\/]*\?[\\\/]UNC[\\\/]/i, '\\\\')
+                        .replace(/^[\\\/]*\?[\\\/](?=[a-zA-Z]:[\\\/])/, '')
+                        .replace(/\\/g, '/');
+                name = name.replace(/\/$/, '');
+                // если name === '', нельзя отличить собственное переименование и дочерние между собой
+                // 'unknown' передаем во flush, что б отресетил все дочерние тоже, если это директория, там дальше разберутся
+                if (!name)
+                    return host.changed_add('unknown', path);
                 // windows может в некоторых версиях node вернуть абсолютный путь в name
-                let full_path = name && $node.path.isAbsolute(name) ? name : $node.path.join(path, name);
-                full_path = full_path.replace(/\\/g, '/');
+                const full_path = $node.path.isAbsolute(name) ? name : path + '/' + name;
                 host.changed_add(type, full_path);
             });
-            watcher.on('error', e => this.$.$mol_fail_log(e));
-            let destructed = false;
-            watcher.on('close', () => {
-                // Если в процессе работы вотчер сам закрылся, надо его переоткрыть
-                if (!destructed)
-                    setTimeout(() => destructed ? null : $mol_wire_async(this).watcher(null), 500);
+            watcher.on('error', (error) => {
+                error.message += '\n' + this.path();
+                if (error.code !== 'ENOENT' || root)
+                    this.$.$mol_fail_log(error);
+                const name = this.name();
+                // base name добавляем, что б было как change выше с full_path в change
+                // в flush такие случаи - возможное самопереименование со сбросом watch
+                host.changed_add('rename', !name ? path : path + '/' + name);
             });
-            return {
-                destructor() {
-                    destructed = true;
-                    watcher.close();
-                }
-            };
+            return state;
         }
         info(path) {
             try {

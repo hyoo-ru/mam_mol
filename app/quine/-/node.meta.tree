@@ -23,6 +23,8 @@
 	pack icon git \https://github.com/nin-jin/mol_icon.git
 \/mol/view
 	include \/mol/view/tree/test
+\/mol/file
+	include \mol/file/test
 \/mol/app/quine
 	deploy \/mol/app/quine/quine.view.tree
 	deploy \/mol/app/quine/quine.view.ts

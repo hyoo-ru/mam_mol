@@ -77,7 +77,7 @@ namespace $ {
 					if (! path ) continue
 					if ( response.nodeName !== 'D:propstat') continue
 	
-					const stat = webdav_stat(response)
+					const stat = this.webdav_stat_make(response)
 	
 					const file = this.resolve(path)
 					file.stat(stat, 'virt')
@@ -86,6 +86,33 @@ namespace $ {
 			}
 	
 			return result
+		}
+
+		protected webdav_stat_make(prop_stat: ChildNode) {
+			const stat = this.stat_make(0)
+
+			for (const prop of prop_stat.childNodes) {
+				if (prop.nodeName !== 'D:prop') continue
+
+				for (const value of prop.childNodes) {
+					const name = value.nodeName
+					const text = value.textContent ?? ''
+
+					if (name === 'D:getcontenttype') {
+						stat.type = text.endsWith('directory') ? 'dir' : 'file'
+					}
+
+					if (name === 'D:getcontentlength') {
+						stat.size = Number(value.textContent || '0')
+						if (Number.isNaN(stat.size)) stat.size = 0
+					}
+
+					if (name === 'D:getlastmodified') stat.modified = new Date(text).getTime()
+					if (name === 'D:creationdate') stat.created = new Date(text).getTime()
+				}
+			}
+
+			return stat
 		}
 
 		@ $mol_mem_key
@@ -100,40 +127,6 @@ namespace $ {
 		protected override info() {
 			return this.kids().at(0)?.stat() ?? null
 		}
-	}
-
-	function webdav_stat(prop_stat: ChildNode) {
-		const now = new Date()
-		const stat: $mol_file_stat = {
-			type: 'file',
-			size: 0,
-			atime: now,
-			mtime: now,
-			ctime: now,
-		}
-
-		for (const prop of prop_stat.childNodes) {
-			if (prop.nodeName !== 'D:prop') continue
-
-			for (const value of prop.childNodes) {
-				const name = value.nodeName
-				const text = value.textContent ?? ''
-
-				if (name === 'D:getcontenttype') {
-					stat.type = text.endsWith('directory') ? 'dir' : 'file'
-				}
-
-				if (name === 'D:getcontentlength') {
-					stat.size = Number(value.textContent || '0')
-					if (Number.isNaN(stat.size)) stat.size = 0
-				}
-
-				if (name === 'D:getlastmodified') stat.mtime = stat.atime = new Date(text)
-				if (name === 'D:creationdate') stat.ctime = new Date(text)
-			}
-		}
-
-		return stat
 	}
 
 }

@@ -4625,46 +4625,49 @@ var $;
         }
         stat(next, virt) {
             const path = this.path();
-            const parent = this.parent();
-            // Отслеживать проверку наличия родительской папки не стоит до корня диска
-            // Лучше ограничить mam-ом
-            if (!this.root()) {
-                /*
-                Если parent папка удалилась, надо ресетнуть все объекты в ней на любой глубине.
-                Например, rm -rf с последующим git pull: parent папка может удалиться, потом создасться,
-                а текущая папка успеет только удалиться до момента выполнения stat.
-                Поэтому parent.exists() не запустит перевычисления, нужна именно parent.version()
-
-                Однако, parent.version() меняется не только при удалении, будет ложное срабатывание
-                С этим придется мириться, красивого решения пока нет.
-                */
-                parent.version();
-            }
-            parent.watcher();
+            // Отслеживать проверку наличия родительской папки не стоит до корня диска, только до root
+            // a/b
+            // rm -rf a; mkdir a # watcher пересоздался, у детей сбросился stat
+            // новый вотчер - всегда сброс stat у всех дочерних
+            // вотчер меняется, только когда parent пересоздается или восстанавливается после ошибки
+            if (!this.root())
+                this.parent().watcher();
             if (virt)
                 return next ?? null;
-            return next ?? this.info(path);
+            if (next)
+                return next;
+            return this.info(path);
         }
-        static changed = new Set;
+        static changed = new Map;
         static frame = null;
-        // path with unix slashes
+        static watching = true;
+        // type: 'unknown' - надо отресетить path и все его дочерние, т.к. вотчер точно не смог определить
+        // path - полный путь к измененной папке, всегда с unix слешами, на конце слеша нет
         static changed_add(type, path) {
-            if (/([\/\\]\.|___$)/.test(path))
-                return;
-            const file = this.relative(path.at(-1) === '/' ? path.slice(0, -1) : path);
-            // console.log(type, path)
+            const file = this.relative(path);
             // add (change): добавился файл - у parent надо обновить список sub, если он был заюзан
             // change, unlink (rename): обновился или удалился файл - ресетим
             // addDir (change), добавилась папка, у parent обновляем список директорий в sub
             // дочерние ресетим
             // unlinkDir (rename), удалилась папка, ресетим ее
             // stat у всех дочерних обновится сам, т.к. связан с parent.version()
-            this.changed.add(file);
+            let next_type = this.changed.get(file) ?? type;
+            // приоритет: change < rename < unknown
+            // нельзя затереть тип с высшим приоритетом, если уже был записан в changed
+            if (next_type === 'change' && type !== 'change')
+                next_type = type;
+            if (next_type === 'rename' && type === 'unknown')
+                next_type = type;
+            this.changed.set(file, next_type);
             if (!this.watching)
                 return;
-            // throttle, пока события поступают не сбрасываем.
-            // аналог awaitWriteFinish из chokidar
-            // интервалы между change-сообщениями модифицируемого файла должны быть меньше watch_debounce
+            // Если каждый watch_debounce приходит хотя бы одно сообщение от вотчера,
+            // то flush никогда не выполнится, игнорим этот случай
+            //
+            // Однако, если тут сделать throttle и просто каждый 500 мс флашить - будут лишние рефреши,
+            // например, когда большой проект пулится внешней (внутренние вызовы юзают unwatched и в них нет такой проблемы)
+            // командой из гита и не консистентен
+            // Бандл будет пытаться пересобираться, в браузере будут рефреши и ошибки от сборки
             this.frame?.destructor();
             this.frame = new this.$.$mol_after_timeout(this.watch_debounce(), () => {
                 if (!this.watching)
@@ -4681,48 +4684,37 @@ var $;
         static flush() {
             // Пока flush работает, вотчер сюда не заходит, но может добавлять новые изменения
             // на каждом перезапуске они применятся
-            // Пока run выполняется, изменения накапливаются, в конце run вызывается flush
-            // Пока применяются изменения, run должен ожидать конца flush
-            // file.reset тут нужно вызывать до parent.sub(null), т.к.
-            // если не создать file, а сразу вытянуть его exists
-            // в этом же тике создать его
-            // и сбросить file.parent.sub(null) до file.reset
-            // то parent.sub вернет старый список
-            // sub же поменяется на следующем тике, т.к. exists у file поменяется после reset
-            // при выполнении одного action, мы об этом не узнаем
-            // В отдельном цикле для оптимизации, что б не перечитывать один и тот же parent.sub несколько раз
+            // Пока unwatched выполняется, изменения накапливаются, в конце unwatched вызывается flush
+            // Пока применяются изменения, unwatched должен ожидать конца flush
             const parents = new Set();
-            for (const file of this.changed) {
-                try {
-                    file.reset();
+            for (const [file, type] of this.changed) {
+                // если type === unknown, то file - это parent, в котором непонятно что поменялось
+                // одного reset недостаточно, надо сбросить stat у всех чилдов,
+                // для этого достаточно сбросить parent.watcher(null) от которого зависят childs stat, child version апнется 100%
+                if (type === 'unknown') {
+                    file.watcher(null);
+                    continue;
                 }
-                catch (error) {
-                    if ($mol_fail_catch(error))
-                        $mol_fail_log(error);
-                }
+                file.reset();
+                if (type === 'change')
+                    continue;
+                // type: rename, unknown - создание, удаление, переименование
                 const parent = file.parent();
-                // если никто не вытягивал sub, то и перечитывать не надо
+                // если sub не юзается никем, то probe вернет undefined
                 if (!$mol_wire_probe(() => parent.sub()))
                     continue;
+                // надо parent-у сбросить version (sub сбросится автоматом), watcher останется прежним
+                // parent-ы могут повторяться, поэтому пишем в set и ресетим отдельным циклом,
+                // также потому, что надо сперва ресетить чилдов, что б sub получил актуальные exists
                 parents.add(parent);
             }
-            for (const parent of parents) {
-                try {
-                    // если файл добавили, а parent.sub где-то вытянули ранее, то parent никак не узнает про этот kid
-                    // надо перечитать parent.sub
-                    parent.sub(null);
-                }
-                catch (error) {
-                    if ($mol_fail_catch(error))
-                        $mol_fail_log(error);
-                }
-            }
+            // если файл добавили, а parent.sub где-то вытянули ранее, то parent никак не узнает про этот kid
+            // сброс версии сбросит и parent.sub
+            for (const parent of parents)
+                parent.reset();
             this.changed.clear();
             this.watching = true;
-            // this.watch_wd?.destructor()
-            // this.watch_wd = null
         }
-        static watching = true;
         static lock = new $mol_lock;
         static watch_off(path) {
             this.watching = false;
@@ -4740,7 +4732,7 @@ var $;
             на следующем перезапуске вызывается git pull, т.к.
             с точки зрения реактивной системы hyoo/board еще не существует.
             */
-            this.changed.add(this.absolute(path));
+            this.changed.set(this.absolute(path), 'rename');
         }
         // protected static watch_wd = null as null | $mol_after_timeout
         static unwatched(side_effect, affected_dir) {
@@ -4761,21 +4753,61 @@ var $;
                 $mol_fail_hidden(e);
             }
         }
-        reset() {
-            this.version(null);
+        created() {
+            const stat = this.stat();
+            if (!stat)
+                return null;
+            // в linux ctime - change time, типа mtime, только без возможности повлиять со стороны юзера
+            // в других фс, где нет btime, юзаем ctime, скорее всего это время создания
+            // допускаем, что теряется точность btime
+            return new Date(Number(stat.created));
         }
-        modified() { return this.stat()?.mtime ?? null; }
+        modified() {
+            const stat = this.stat();
+            if (!stat)
+                return null;
+            // допускаем, что теряется точность mtime
+            return new Date(Number(stat.modified));
+        }
+        // version нужен, что б перечитывать buffer у файла, если данные поменялись
+        // перечитывать папку, если добавились/удалились файлы в ней (возможен промах, если файл только изменился)
+        // reset = null - явно апаем версию, это скорее всего сброс от вотчера в результате rename или change
         version(reset) {
             const prev = $mol_wire_probe(() => this.version());
-            let next = this.stat(reset)?.mtime.getTime().toString(36).toUpperCase() ?? '';
+            const stat = this.stat(reset);
+            const next = stat?.modified ? this.version_make(stat.modified) : '';
+            // mkdir -p a/b, watcher на a
+            // t1 = b.mtime
+            // mkdir a/b; rm -r a/b
+            // t2 = b.mtime
+            // может ли t1 === t2?
+            // может, не доверяем mtime (modified), смена содержимого каталога или файла != смена mtime
             // разрешение у mtime: exfat - 10ms, fat32 - 2s, hfs+, ext3 - 1s
-            // и файл может поменяться второй раз быстро, а mtime останется старым
-            // если вотчер вызывает reset -> version(null) и mtime не поменялся,
-            // считаем, что версия все же поменялась
-            // и вместо mtime берем текущее время
-            if (reset === null && prev === next)
-                next = Date.now().toString(36).toUpperCase();
-            return next;
+            if (!prev)
+                return next;
+            if (prev < next)
+                return next;
+            // если mtime не поменялся и мы не ресетим - возвращаем mtime version
+            if (reset === undefined && prev == next)
+                return next;
+            // не допускаем понижения версии
+            // если ранее версию меняли через reset: null, то она может быть > mtime,
+            // сломаются вычисления, зависящие от version, типа sub
+            // т.к. версия может смениться на прежнюю old -> new -> old
+            return this.version_make();
+        }
+        version_make(time = Date.now()) {
+            return time.toString(36).toUpperCase();
+        }
+        reset() {
+            try {
+                this.version(null);
+            }
+            catch (error) {
+                if ($mol_promise_like(error))
+                    $mol_fail_hidden(error);
+                $mol_fail_log(error);
+            }
         }
         info(path) { return null; }
         ensure() { }
@@ -4825,14 +4857,12 @@ var $;
             this.write(next);
             return next;
         }
-        stat_make(size) {
-            const now = new Date();
+        stat_make(size, now = new Date().getTime()) {
             return {
                 type: 'file',
                 size,
-                atime: now,
-                mtime: now,
-                ctime: now,
+                modified: now,
+                created: now,
             };
         }
         clone(to) {
@@ -4853,14 +4883,7 @@ var $;
             }
             return null;
         }
-        // static watch_root = ''
-        // static watcher_warned = false
-        watcher() {
-            // const constructor = this.constructor as typeof $mol_file_base
-            // if (! constructor.watcher_warned) {
-            // 	console.warn(`${constructor}.watcher() not implemented`)
-            // 	constructor.watcher_warned = true
-            // }
+        watcher(reset) {
             return null;
         }
         exists(next) {
@@ -4913,13 +4936,27 @@ var $;
                 return next;
             }
         }
-        sub(reset) {
+        sub() {
             if (!this.exists())
                 return [];
             if (this.type() !== 'dir')
                 return [];
+            // смена version у папки - всегда перечитываем содержимое
+            // version меняется при rename событии от parent или rename от дочернего
+            // подготовка: mkdir a
+            // вытянули a.sub()
+            // mkdir a/b
+            // a.watcher: rename b -> b.reset -> b.parent.reset
             this.version();
-            // Если дочерний file удалился, список надо обновить
+            // удерживаем свой watch, что б перевычислялся sub при добавлении файла
+            // было: mkdir -p a/b
+            // вытянули a.sub()[0].sub()
+            // создали: touch a/b/с
+            // b.watcher -> rename c -> c.reset -> c.parent.reset -> b.version changed -> sub
+            this.watcher();
+            // exists что б частично работало без watcher,
+            // пытаемся поддерживать работу и без вотчера, т.к. вотчер запаздывает и вообще может не запустится
+            // Если дочерний file удалился (exists станет false), список надо обновить
             return this.kids().filter(file => file.exists());
         }
         resolve(path) {
@@ -4969,6 +5006,9 @@ var $;
     __decorate([
         $mol_mem
     ], $mol_file_base.prototype, "stat", null);
+    __decorate([
+        $mol_mem
+    ], $mol_file_base.prototype, "created", null);
     __decorate([
         $mol_mem
     ], $mol_file_base.prototype, "modified", null);
@@ -5420,13 +5460,37 @@ var $;
                         continue;
                     if (response.nodeName !== 'D:propstat')
                         continue;
-                    const stat = webdav_stat(response);
+                    const stat = this.webdav_stat_make(response);
                     const file = this.resolve(path);
                     file.stat(stat, 'virt');
                     result.push(file);
                 }
             }
             return result;
+        }
+        webdav_stat_make(prop_stat) {
+            const stat = this.stat_make(0);
+            for (const prop of prop_stat.childNodes) {
+                if (prop.nodeName !== 'D:prop')
+                    continue;
+                for (const value of prop.childNodes) {
+                    const name = value.nodeName;
+                    const text = value.textContent ?? '';
+                    if (name === 'D:getcontenttype') {
+                        stat.type = text.endsWith('directory') ? 'dir' : 'file';
+                    }
+                    if (name === 'D:getcontentlength') {
+                        stat.size = Number(value.textContent || '0');
+                        if (Number.isNaN(stat.size))
+                            stat.size = 0;
+                    }
+                    if (name === 'D:getlastmodified')
+                        stat.modified = new Date(text).getTime();
+                    if (name === 'D:creationdate')
+                        stat.created = new Date(text).getTime();
+                }
+            }
+            return stat;
         }
         readable(opts) {
             return this.fetch({
@@ -5443,39 +5507,22 @@ var $;
         $mol_mem_key
     ], $mol_file_webdav.prototype, "readable", null);
     $.$mol_file_webdav = $mol_file_webdav;
-    function webdav_stat(prop_stat) {
-        const now = new Date();
-        const stat = {
-            type: 'file',
-            size: 0,
-            atime: now,
-            mtime: now,
-            ctime: now,
-        };
-        for (const prop of prop_stat.childNodes) {
-            if (prop.nodeName !== 'D:prop')
-                continue;
-            for (const value of prop.childNodes) {
-                const name = value.nodeName;
-                const text = value.textContent ?? '';
-                if (name === 'D:getcontenttype') {
-                    stat.type = text.endsWith('directory') ? 'dir' : 'file';
-                }
-                if (name === 'D:getcontentlength') {
-                    stat.size = Number(value.textContent || '0');
-                    if (Number.isNaN(stat.size))
-                        stat.size = 0;
-                }
-                if (name === 'D:getlastmodified')
-                    stat.mtime = stat.atime = new Date(text);
-                if (name === 'D:creationdate')
-                    stat.ctime = new Date(text);
-            }
-        }
-        return stat;
-    }
 })($ || ($ = {}));
 
+;
+
+var $node = $node || {}
+void function( module ) { var exports = module.exports = this; function require( id ) { return $node[ id.replace( /^.\// , "mol/" ) ] }; 
+;
+module.exports = function (webpackConf) {
+  let babelLoader = Object.assign({}, webpackConf.module.loaders[0]);
+  babelLoader.exclude = [];
+  babelLoader.test = /mokit[\s\S]+\.js$/;
+  webpackConf.module.loaders.push(babelLoader);
+};
+;
+
+$node[ "mol/webpack.config" ] = $node[ "mol/webpack.config.js" ] = module.exports }.call( {} , {} )
 ;
 "use strict";
 var $;
@@ -5496,14 +5543,8 @@ var $;
                 if (Number.isNaN(size))
                     size = 0;
                 const last = headers.get('Last-Modified');
-                const mtime = last ? new Date(last) : new Date();
-                return {
-                    type: 'file',
-                    size,
-                    mtime,
-                    atime: mtime,
-                    ctime: mtime,
-                };
+                const mtime = last ? new Date(last).getTime() : Date.now();
+                return this.stat_make(size, mtime);
             }
             catch (error) {
                 if (error instanceof Error
