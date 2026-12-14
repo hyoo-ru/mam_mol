@@ -55,10 +55,3 @@ The name comes from the function name, so prefer the method form over the proper
 - `$mol_assert_fail( handler, right )` — `handler` must throw. `right` is either the exact message string (preferred),
   the error class (`Error`), or `Promise`.
 - `$mol_assert_ok` and `$mol_assert_not` are deprecated, use `$mol_assert_equal` instead.
-
-## Style
-
-- Test keys are methods: `'name'() { … }`.
-- Tabs, LF, trailing newline (`.editorconfig`).
-- Spaces inside parentheses and brackets: `fn( arg )`, `[ 1, 2 ]`.
-- Empty lines separate logical blocks, including the prologue and the epilogue of a test body.
