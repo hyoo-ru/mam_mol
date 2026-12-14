@@ -99,6 +99,16 @@ sub
 			}, 'Required prop like some*? at `.view.tree#3:7/2`' )
 		},
 
+		'simple throw if unnamed sub component in override'( $ ) {
+			$mol_assert_fail(() => {
+				$mol_view_tree2_to_js_test_run(`
+					Foo $mol_object
+						Bar $mol_object
+							baz $mol_object
+				`)
+			}, 'Sub component must be named at `.view.tree#4:12/11`, use baz <= Name $mol_object' )
+		},
+
 		'simple two classes'( $ ) {
 			const _foo = $mol_view_tree2_to_js_test_ex_simple_two_classes_foo
 			const _bar = $mol_view_tree2_to_js_test_ex_simple_two_classes_bar
