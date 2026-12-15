@@ -22,6 +22,20 @@ npm exec mam mol/build
 node mol/build/-/node.js path/to/module
 ```
 
+## meta.tree
+
+A `<name>.meta.tree` file next to the module being built adds extra steps to its build:
+
+- `pack mol git \https://github.com/hyoo-ru/mam_mol.git` — the repo the module `mol` is cloned from, when the
+directory is missing.
+- `deploy \/mol/logo/logo.svg` — copies a file into the bundle, the path is relative to the repository root.
+A directory is copied recursively.
+- `include \/mol/offline/install` — adds a module to the beginning of the bundle as a dependency, even when no code
+references it explicitly.
+- `require \/mol/offline/install` — the same as `include`, but at the end of the bundle.
+
+The dev server rebuilds the module when its sources or `meta.tree` change.
+
 ## Environment
 
 `MAM_PULL_DISABLED=1` speeds the build up: it disables auto update of modules during the build.
