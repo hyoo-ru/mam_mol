@@ -56,7 +56,7 @@ namespace $ {
 			? Sub extends $mol_view
 				? key extends Capitalize< Extract< key , string > >
 					? $mol_style_guard< Sub , Config[ key ] >
-					: $mol_type_error< 'View component names must start with an uppercase letter' , { Use : Capitalize< Extract< key , string > > } >
+					: $mol_type_error< 'Only components with uppercase names can be styled' , { Use : Capitalize< Extract< key , string > > } >
 				: $mol_type_error< 'Property returns non $mol_view' , { Returns : Sub } >
 			: $mol_type_error< 'Field is not a Property' >
 		
