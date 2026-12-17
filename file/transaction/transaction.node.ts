@@ -43,8 +43,12 @@ namespace $ {
 			return $node.fs.writeSync( this.descr(), buffer as NodeJS.ArrayBufferView, offset, length, position )
 		}
 
-		override truncate(size: number) {
-			$node.fs.ftruncateSync(this.descr())
+		override truncate( size: number ) {
+			$node.fs.ftruncateSync( this.descr(), size )
+		}
+		
+		override stat() {
+			return $mol_file_node_stat_convert( $node.fs.fstatSync( this.descr() ) )!
 		}
 
 		override read() {

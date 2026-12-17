@@ -19,6 +19,10 @@ namespace $ {
 			throw new Error('Not implemented')
 		}
 
+		stat(): $mol_file_stat {
+			throw new Error('Not implemented')
+		}
+		
 		read(): Uint8Array< ArrayBuffer > {
 			throw new Error('Not implemented')
 		}
