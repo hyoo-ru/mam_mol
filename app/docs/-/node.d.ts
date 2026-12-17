@@ -2038,6 +2038,7 @@ declare namespace $ {
             length?: number | null;
             position?: number | null;
         }): number;
+        stat(): $mol_file_stat;
         read(): Uint8Array<ArrayBuffer>;
         truncate(size: number): void;
         flush(): void;
@@ -2056,6 +2057,7 @@ declare namespace $ {
             position?: number | null;
         }): number;
         truncate(size: number): void;
+        stat(): $mol_file_stat;
         read(): Uint8Array<ArrayBuffer>;
         flush(): void;
         close(): void;
@@ -2142,6 +2144,7 @@ declare namespace $ {
 }
 
 declare namespace $ {
+    function $mol_file_node_stat_convert(stat: ReturnType<typeof $node.fs.statSync>): null | $mol_file_stat;
     function $mol_file_node_buffer_normalize(buf: Buffer<ArrayBuffer>): Uint8Array<ArrayBuffer>;
     class $mol_file_node extends $mol_file {
         static relative<This extends typeof $mol_file>(this: This, path: string): InstanceType<This>;

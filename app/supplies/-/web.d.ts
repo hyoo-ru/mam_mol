@@ -2363,6 +2363,7 @@ declare namespace $ {
             length?: number | null;
             position?: number | null;
         }): number;
+        stat(): $mol_file_stat;
         read(): Uint8Array<ArrayBuffer>;
         truncate(size: number): void;
         flush(): void;

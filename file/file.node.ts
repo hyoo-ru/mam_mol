@@ -1,6 +1,6 @@
 namespace $ {
 
-	function stat_convert(stat: ReturnType<typeof $node.fs.statSync>): null | $mol_file_stat {
+	export function $mol_file_node_stat_convert(stat: ReturnType<typeof $node.fs.statSync>): null | $mol_file_stat {
 		
 		if( !stat ) return null
 		
@@ -114,7 +114,7 @@ namespace $ {
 		@ $mol_action
 		protected override info( path: string ) {
 			try {
-				return stat_convert($node.fs.statSync(path))
+				return $mol_file_node_stat_convert($node.fs.statSync(path))
 			} catch( error: any ) {
 				if (this.$.$mol_fail_catch(error)) {
 					if (error.code === 'ENOENT') return null
