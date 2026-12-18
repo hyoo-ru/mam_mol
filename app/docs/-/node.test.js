@@ -7671,7 +7671,13 @@ var $;
 (function ($) {
     let cache = null;
     function $mol_support_css_overflow_anchor() {
-        return cache ?? (cache = this.$mol_dom_context.CSS?.supports('overflow-anchor:auto') ?? false);
+        if (cache !== null)
+            return cache;
+        if (this.$mol_dom.navigator.platform === 'iPhone')
+            return cache = false;
+        if (this.$mol_dom.CSS?.supports('overflow-anchor:auto'))
+            return cache = true;
+        return false;
     }
     $.$mol_support_css_overflow_anchor = $mol_support_css_overflow_anchor;
 })($ || ($ = {}));
