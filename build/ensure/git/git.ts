@@ -3,15 +3,34 @@ namespace $ {
 		override vcs_type() { return 'git' }
 		override root_repo() { return 'https://github.com/hyoo-ru/mam.git' }
 
+		@ $mol_mem_key
+		override version(dir: string) {
+			const tag = this.$.$mol_run.spawn({ command: 'git describe --abbrev=0 --tags', dir })
+				.stdout.toString().trim()
+
+			const rev = this.$.$mol_run.spawn({ command: 'git rev-parse --short HEAD', dir })
+				.stdout.toString().trim()
+
+			if (! tag && ! rev) return null
+			const version = this.$.$mol_semver.from_string(tag)
+			// build-часть не используем, npm игнорит все, что после +
+			// в git tag кто-то уже может проставить 12.0.0-test
+			// надо дописать хэш, что б это была новая версия с точки зрения npm
+			// логика должна быть идемпотентной, заменяем все, что после точки в pre
+			const pre_parts = version.pre.split('.')
+			version.pre = pre_parts[0] + (version.pre && rev ? '.' + rev : rev)
+			return version
+		}
+
 		@ $mol_mem
-		protected version() {
+		protected git_version() {
 			$mol_wire_solid()
 			return this.$.$mol_run.spawn({ command: 'git version', dir: this.root().path() })
 				.stdout.toString().trim().match(/.*\s+([\d\.]+\d+)/)?.[1] ?? ''
 		}
 
 		protected deepen_supported() {
-			return $mol_compare_text()(this.version(), '2.42.0') >= 0
+			return $mol_compare_text()(this.git_version(), '2.42.0') >= 0
 		}
 
 		protected override update(dir: string) {

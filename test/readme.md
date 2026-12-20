@@ -35,9 +35,9 @@ npm exec mam path/to/module
 
 A successful run ends with `All tests passed`.
 
-The environment a test source belongs to is selected by the file name tag:
+Tests follow the same file name tag scheme as the module sources (see `mol/build/readme.md`):
 
-- `foo.test.ts` — every environment
+- `foo.test.ts` — runs in every environment
 - `foo.node.test.ts` — nodejs only
 - `foo.web.test.ts` — browser only
 
