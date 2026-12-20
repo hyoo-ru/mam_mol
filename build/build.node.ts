@@ -1157,11 +1157,47 @@ namespace $ {
 			const source = pack.resolve( `package.json` )
 			const target = pack.resolve( `-/package.json` )
 			
-			let name = pack.relate( this.root() ).replace( /\//g , '_' )
 			
-			let json = {
-				name ,
-				version : '0.0.0' ,
+			const pkg = source.exists() ? (JSON.parse( source.text() ) as {
+				name?: string
+				version?: string
+				dependencies?: Record<string, string>
+				keywords?: string[]
+			}) : null
+			
+			const name = pkg?.name || pack.relate( this.root() ).replace( /\//g , '_' )
+			const published = this.$.$node_version(name)
+
+			// Если имя не npm-пакет и не содержит package.json, пытаемся вытащить версию из гита (уже с тегом и хэшем, не нужно инкрементить)
+			let version = published || pkg ? null : this.ensurer().version(path)
+
+			if (! version) {
+				const current = this.$.$mol_semver.from_string(pkg?.version || '0.0.0')
+				version = published && current.less(published) ? published : current
+				version.patch++
+				version.pre = ''
+			}
+
+			const dependencies = { ... pkg?.dependencies }
+
+			for( let dep of this.nodeDeps([ path , exclude ]).keys() ) {
+
+				if( $node_internal_check(dep) ) continue
+				if( dep === 'internal' ) continue // @TODO: Prevent `internal` deps from `node:internal`.
+				dependencies[ dep ] ??= `*`
+			}
+
+			const keywords = [ ... this.graph( [ path , exclude ] ).nodes ]
+				.filter( Boolean )
+				.filter( path => !/[.-]/.test( path ) )
+				.map( path => '$' + path.replaceAll( '/', '_' ) )
+
+			if (pkg) delete pkg.name, pkg.version
+
+			const json = {
+				name,
+				version: version.toString(),
+
 				exports: {
 					node: {
 						import : './node.mjs',
@@ -1175,57 +1211,12 @@ namespace $ {
 				module : './web.mjs',
 				browser : './web.js',
 				types : './web.d.ts',
-				keywords: [] as string[],
-				dependencies : {} as { [ key : string ] : string }
+
+				...pkg,
+				dependencies,
+				keywords,
 			}
 
-			if( source.exists() ) {
-				Object.assign( json , JSON.parse( source.text() ) )
-			}
-
-			let version = json.version.split('.').map( Number )
-			name = json.name || name
-			
-			try {
-
-				const result = this.$.$mol_run.spawn( { command: ['npm', 'view' , name , 'versions', '--json'], dir: '.' } )
-				const versions = ( [] as string[] ).concat( JSON.parse( result.stdout.toString() ) )
-				const published = versions.at(-1)?.split('.').map( Number ) ?? [ 0, 0, 0 ]
-				
-				if( published[0] > version[0] ) {
-					version = published
-				} else if( published[0] === version[0] && published[1] > version[1] ) {
-					version[1] = published[1]
-				}
-				
-				if(!( published[2] <= version[2] )) {
-					version[2] = published[2]
-				}
-				
-			} catch( error ) {
-				if ($mol_fail_catch(error)) {
-					if (! (error as Error).message.match(/code E404/)) {
-						console.error( error )
-					}
-				}
-			}
-
-			++ version[2]
-
-			json.version = version.join( '.' )
-
-			for( let dep of this.nodeDeps([ path , exclude ]).keys() ) {
-
-				if( $node_internal_check(dep) ) continue
-				if( dep === 'internal' ) continue // @TODO: Prevent `internal` deps from `node:internal`.
-				json.dependencies[ dep ] ??= `*`
-			}
-			
-			json.keywords = [ ... this.graph( [ path , exclude ] ).nodes ]
-				.filter( Boolean )
-				.filter( path => !/[.-]/.test( path ) )
-				.map( path => '$' + path.replaceAll( '/', '_' ) )
-			
 			target.text( JSON.stringify( json , null , '  ' ) )
 			
 			this.logBundle( target , Date.now() - start )

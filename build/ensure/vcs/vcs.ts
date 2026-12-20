@@ -4,6 +4,8 @@ namespace $ {
 		interactive() { return process.stdout.isTTY }
 		pull_timeout() { return 120000 }
 
+		version(path: string): $mol_semver | null { return null }
+
 		root_repo() { return null as null | string }
 		vcs_type() { return null as null | string }
 
