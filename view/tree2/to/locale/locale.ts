@@ -48,7 +48,7 @@ namespace $ {
 								if( over.type === '/' ) continue
 
 								const oname = this.$mol_view_tree2_prop_parts( over ).name
-								over.hack( belt, { ... context, chain: [ ...context.chain, oname ] } )
+								over.hack( belt, { ... context, chain: [ oname ] } )
 		
 							}
 						}

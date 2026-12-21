@@ -288,6 +288,33 @@ namespace $ {
 
 						const over_name = name_of.call(this, over )
 
+						if( bind.type === '+' ) {
+							const orig = unique( 'orig' )
+							overrides.push( over.struct( 'const', [ over.struct( orig ), field( over, 'obj', over_name ) ] ) )
+							const values = over.hack<Context>( belt, {
+								chain: [ over_name ],
+								original: orig,
+								receiver: 'obj',
+								member: over,
+							} )
+							overrides.push( over.struct( '=', [
+								field( over, 'obj', over_name ),
+								over.struct( '=>', [
+									params_of.call( this, over ),
+									over.struct( '{;}', [
+										... values.slice( 0, -1 ),
+										over.struct( 'return', values.slice( -1 ) ),
+									] ),
+								] ),
+							] ) )
+							if( this.$mol_view_tree2_prop_parts( over ).key ) {
+								overrides.push( invoke( over, over.struct( '$mol_mem_key' ), [ over.struct( 'obj' ), over.data( over_name ) ] ) )
+							} else {
+								overrides.push( invoke( over, over.struct( '$mol_mem' ), [ over.struct( 'obj' ), over.data( over_name ) ] ) )
+							}
+							continue
+						}
+
 						const body = [
 							args_of.call(this, over ),
 							over.struct( '()', over.hack( belt, { chain: [ over.type ] } )),

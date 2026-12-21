@@ -1,6 +1,55 @@
 namespace $ {
 
 	$mol_test({
+		'Extend factories inside a component'() {
+			const d = '$'
+			const classes = $mol_view_tree2_to_js_test_run( `
+				${d}logo ${d}mol_object
+					dom_name \\span
+				${d}head ${d}mol_object
+					Logo ${d}logo
+				${d}page ${d}mol_object
+					Head ${d}head
+				${d}app ${d}mol_object
+					spreads *
+						foo <= Page ${d}page
+							Head +
+								Logo + dom_name \\div
+			` )
+			const app = classes[ d + 'app' ].make({ $: classes })
+			const page = app.spreads().foo
+			const head = page.Head()
+			$mol_assert_equal( head.Logo().dom_name(), 'div' )
+			$mol_assert_equal( page.Head(), head )
+			$mol_assert_equal( head.Logo(), head.Logo() )
+			$mol_assert_equal( classes[ d + 'logo' ].make({ $: classes }).dom_name(), 'span' )
+		},
+
+		'Extend keyed factories inside a component'() {
+			const d = '$'
+			const classes = $mol_view_tree2_to_js_test_run( `
+				${d}item ${d}mol_object
+					title \\original
+					attr *
+						stable \\keep
+				${d}page ${d}mol_object
+					Item* ${d}item
+				${d}app ${d}mol_object
+					Page ${d}page
+						Item* +
+							title \\changed
+							attr *
+								^
+								extra \\value
+			` )
+			const page = classes[ d + 'app' ].make({ $: classes }).Page()
+			const first = page.Item('a')
+			$mol_assert_equal( first.title(), 'changed' )
+			$mol_assert_equal( first.attr(), { stable: 'keep', extra: 'value' } )
+			$mol_assert_equal( page.Item('a'), first )
+			$mol_assert_unique( page.Item('b'), first )
+		},
+
 		'Types of extended factories'() {
 			const d = '$'
 			const tree = $mol_tree2_from_string.call( $$, `
