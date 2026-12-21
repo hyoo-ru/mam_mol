@@ -1190,7 +1190,10 @@ namespace $ {
 				.filter( path => !/[.-]/.test( path ) )
 				.map( path => '$' + path.replaceAll( '/', '_' ) )
 
-			if (pkg) delete pkg.name, pkg.version
+
+			// что бы name и version были первыми в package.json
+			delete pkg?.name
+			delete pkg?.version
 
 			const json = {
 				name,
