@@ -1166,15 +1166,13 @@ namespace $ {
 			}) : null
 			
 			const name = pkg?.name || pack.relate( this.root() ).replace( /\//g , '_' )
-			const published = this.$.$node_version(name)
 
 			// Если имя не npm-пакет и не содержит package.json, пытаемся вытащить версию из гита (уже с тегом и хэшем, не нужно инкрементить)
-			let version = published || pkg ? null : this.ensurer().version(path)
+			let version = pkg ? null : this.ensurer().version(path)
 
 			if (! version) {
-				const current = this.$.$mol_semver.from_string(pkg?.version || '0.0.0')
-				version = published && current.less(published) ? published : current
-				version.patch++
+				version = this.$.$mol_semver.from_string(pkg?.version || '0.0.0')
+				version.patch = Number(new this.$.$mol_time_moment().toString('YYYYMMDDhhmmss'))
 				version.pre = ''
 			}
 
