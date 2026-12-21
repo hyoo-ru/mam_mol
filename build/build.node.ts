@@ -1172,7 +1172,7 @@ namespace $ {
 
 			if (! version) {
 				version = this.$.$mol_semver.from_string(pkg?.version || '0.0.0')
-				version.patch = Number(new this.$.$mol_time_moment().toString('YYMMDDhhmmss'))
+				version.patch = Number(new this.$.$mol_time_moment().toString('YYYYMMDDhhmmss'))
 				version.pre = ''
 			}
 
