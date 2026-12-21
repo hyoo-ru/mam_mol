@@ -104,8 +104,6 @@ namespace $ {
 		if( ! is_delegate && next ) addons.push( decorate() )
 		if( op?.type === '+' && ! next ) addons.push( decorate() )
 
-		let serial = 0
-		const unique = ( prefix: string ) => `${prefix}_${++serial}`
 		const field = ( node: $mol_tree2, obj: string, key: string ) => node.struct( '()', [
 			node.struct( obj ),
 			node.struct( '[]', [ node.data( key ) ] ),
@@ -113,7 +111,7 @@ namespace $ {
 		const invoke = ( node: $mol_tree2, method: $mol_tree2, args: readonly $mol_tree2[] ) =>
 			node.struct( '()', [ method, node.struct( '(,)', args ) ] )
 		const extend = ( plus: $mol_tree2, belt: $mol_tree2_belt<Context>, context: Context ) => {
-			const obj = unique( 'obj' )
+			const obj = [ 'obj', name, ...context.chain ?? [] ].join( '_' )
 			const original = context.original
 			const parent_call = original
 				? invoke( plus, field( plus, original, 'call' ), [
@@ -129,7 +127,7 @@ namespace $ {
 			const body = [ plus.struct( 'const', [ plus.struct( obj ), parent_call ] ) ]
 			for( const over of plus.kids ) {
 				const over_name = name_of.call( this, over )
-				const orig = unique( 'orig' )
+				const orig = over_name
 				body.push( plus.struct( 'const', [ plus.struct( orig ), field( over, obj, over_name ) ] ) )
 
 				const over_context: Context = {
@@ -289,7 +287,7 @@ namespace $ {
 						const over_name = name_of.call(this, over )
 
 						if( bind.type === '+' ) {
-							const orig = unique( 'orig' )
+							const orig = over_name
 							overrides.push( over.struct( 'const', [ over.struct( orig ), field( over, 'obj', over_name ) ] ) )
 							const values = over.hack<Context>( belt, {
 								chain: [ over_name ],
