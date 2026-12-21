@@ -33,10 +33,10 @@ namespace $ {
 					attr *
 						stable \\keep
 				${d}page ${d}mol_object
-					Item* ${d}item
+					Item*? ${d}item
 				${d}app ${d}mol_object
 					Page ${d}page
-						Item* +
+						Item*? +
 							title \\changed
 							attr *
 								^
@@ -48,6 +48,9 @@ namespace $ {
 			$mol_assert_equal( first.attr(), { stable: 'keep', extra: 'value' } )
 			$mol_assert_equal( page.Item('a'), first )
 			$mol_assert_unique( page.Item('b'), first )
+			const replacement = classes[ d + 'item' ].make({ $: classes })
+			$mol_assert_equal( page.Item('a', replacement), replacement )
+			$mol_assert_equal( page.Item('a'), replacement )
 		},
 
 		'Types of extended factories'() {
@@ -71,12 +74,13 @@ namespace $ {
 				'Button \\plain\n\tButton +\n\t\ttitle \\Hello',
 				'Button +\n\t\ttitle \\Hello\n\tButton \\plain',
 				'Button +',
+				'Button +\n\t\ttitle \\one\n\t\ttitle \\two',
 			] ) {
 				const error = $mol_assert_fail( () => {
 					const tree = $mol_tree2_from_string.call( $$, `${d}child ${d}parent\n\t${declarations}\n` )
 					$mol_view_tree2_class_props.call( $$, tree.kids[0] )
 				}, Error )
-				$mol_assert_equal( /Conflicting declarations|Expected override properties/.test( error.message ), true )
+				$mol_assert_equal( /Conflicting declarations|Expected override properties|Duplicate override/.test( error.message ), true )
 			}
 		},
 

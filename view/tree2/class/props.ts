@@ -32,11 +32,15 @@ namespace $ {
 		const add_inner = ( prop: $mol_tree2 ) => {
 			const { name } = this.$mol_view_tree2_prop_parts(prop)
 			const prev = props_inner[name]
-			if( prev && ( prev.kids[0]?.type === '+' || prop.kids[0]?.type === '+' ) && prev.toString() !== prop.toString() ) {
-				this.$mol_fail(err`Conflicting declarations at ${prev.span} vs ${prop.span}`)
-			}
-			if (prev && prev.kids[0]?.toString() !== prop.kids[0]?.toString()) {
-				this.$mol_fail(err`Need an equal default values at ${prev.span} vs ${prop.span}`)
+			if( prev ) {
+				const plus = prev.kids[0]?.type === '+' || prop.kids[0]?.type === '+'
+				const equal = plus
+					? prev.toString() === prop.toString()
+					: prev.kids[0]?.toString() === prop.kids[0]?.toString()
+				if( ! equal ) this.$mol_fail( plus
+					? err`Conflicting declarations at ${prev.span} vs ${prop.span}`
+					: err`Need an equal default values at ${prev.span} vs ${prop.span}`
+				)
 			}
 			props_inner[name] = prop
 		}
@@ -67,13 +71,12 @@ namespace $ {
 					if( left.kids.length !== 1 || ! operator.kids.length ) {
 						this.$mol_fail(err`Expected override properties at ${operator.span}`)
 					}
-					const names = new Map<string, $mol_tree2>()
+					const names = new Set<string>()
 					for( const over of operator.kids ) {
 						const { name } = this.$mol_view_tree2_prop_parts( over )
-						const prev = names.get( name )
-						if( prev ) this.$mol_fail(err`Conflicting declarations at ${prev.span} vs ${over.span}`)
+						if( names.has( name ) ) this.$mol_fail(err`Duplicate override ${name} at ${over.span}`)
 						if( ! over.kids.length ) this.$mol_fail(err`Expected override value at ${over.span}`)
-						names.set( name, over )
+						names.add( name )
 					}
 					context = { factory: left.clone([]) }
 				}

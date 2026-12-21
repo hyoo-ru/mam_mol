@@ -59,7 +59,11 @@ namespace $ {
 		return bind.struct( '()', chain )
 	}
 
-	type Context = { chain?: string[], original?: string, receiver?: string, member?: $mol_tree2, spread?: boolean }
+	type Context = {
+		chain?: string[]
+		parent?: { name: string, receiver: string, member: $mol_tree2 }
+		spread?: boolean
+	}
 	
 	const localized_string = $$.$mol_tree2_from_string(`
 		()
@@ -82,10 +86,27 @@ namespace $ {
 		const { klass, members, addons } = acc
 		const { name, key, next } = this.$mol_view_tree2_prop_parts(prop)
 
+		const field = ( node: $mol_tree2, obj: string, key: string ) => node.struct( '()', [
+			node.struct( obj ),
+			node.struct( '[]', [ node.data( key ) ] ),
+		] )
+		const invoke = ( node: $mol_tree2, method: $mol_tree2, args: readonly $mol_tree2[] ) =>
+			node.struct( '()', [ method, node.struct( '(,)', args ) ] )
+		const memo = ( node: $mol_tree2, host: $mol_tree2, member: $mol_tree2 ) => invoke(
+			node,
+			node.struct( this.$mol_view_tree2_prop_parts( member ).key ? '$mol_mem_key' : '$mol_mem' ),
+			[ host, node.data( name_of.call( this, member ) ) ],
+		)
+		const call_original = ( node: $mol_tree2, parent: NonNullable<Context['parent']> ) => invoke(
+			node, field( node, parent.name, 'call' ),
+			[ node.struct( parent.receiver ), ... args_of.call( this, parent.member, false ).kids ],
+		)
+
 		const decorate = ()=> {
-			return prop.struct( '()', [
+			return invoke(
+				prop,
 				prop.struct( key ? '$mol_mem_key' : '$mol_mem' ),
-				prop.struct( '(,)', [
+				[
 					prop.struct( '()', [
 						klass.struct( '$' ),
 						prop.struct( '[]', [
@@ -96,28 +117,54 @@ namespace $ {
 						] ),
 					] ),
 					prop.data( name ),
-				] ),
-			] )
+				],
+			)
 		}
 		const op = prop.kids[0]
 		const is_delegate = op?.type === '<=>' || op?.type === '='
 		if( ! is_delegate && next ) addons.push( decorate() )
 		if( op?.type === '+' && ! next ) addons.push( decorate() )
 
-		const field = ( node: $mol_tree2, obj: string, key: string ) => node.struct( '()', [
-			node.struct( obj ),
-			node.struct( '[]', [ node.data( key ) ] ),
-		] )
-		const invoke = ( node: $mol_tree2, method: $mol_tree2, args: readonly $mol_tree2[] ) =>
-			node.struct( '()', [ method, node.struct( '(,)', args ) ] )
+		const override = ( over: $mol_tree2, obj: string, belt: $mol_tree2_belt<Context>, chain: string[] ) => {
+			const over_name = name_of.call( this, over )
+			const body = [] as $mol_tree2[]
+			body.push( over.struct( 'const', [ over.struct( over_name ), field( over, obj, over_name ) ] ) )
+
+			const over_context: Context = {
+				chain: chain,
+				parent: { name: over_name, receiver: obj, member: over },
+			}
+			const over_val = over.hack<Context>( belt, over_context )
+			const parts = this.$mol_view_tree2_prop_parts( over )
+			const operator = over.kids[0]?.type
+			const delegate = operator === '<=>' || operator === '='
+			const statements = [
+				... parts.next && ! delegate ? [
+					over.struct( 'if', [
+						over.struct( '(!==)', [ over.struct( 'next' ), over.struct( 'undefined' ) ] ),
+						over.struct( 'return', [ over.struct( 'next' ) ] ),
+					] ),
+				] : [],
+				... over_val.slice( 0, -1 ),
+				over.struct( 'return', over_val.slice( -1 ) ),
+			]
+			body.push( over.struct( '=', [
+				field( over, obj, over_name ),
+				over.struct( '=>', [
+					params_of.call( this, over ),
+					over.struct( '{;}', statements ),
+				] ),
+			] ) )
+			if( ! delegate && ( parts.next || operator === '+' ) ) {
+				body.push( memo( over, over.struct( obj ), over ) )
+			}
+			return body
+		}
+
 		const extend = ( plus: $mol_tree2, belt: $mol_tree2_belt<Context>, context: Context ) => {
 			const obj = [ 'obj', name, ...context.chain ?? [] ].join( '_' )
-			const original = context.original
-			const parent_call = original
-				? invoke( plus, field( plus, original, 'call' ), [
-					plus.struct( context.receiver! ),
-					... args_of.call( this, context.member ?? prop, false ).kids,
-				] )
+			const parent_call = context.parent
+				? call_original( plus, context.parent )
 				: plus.struct( '()', [
 					plus.struct( 'super' ),
 					plus.struct( '[]', [ plus.data( name ) ] ),
@@ -127,41 +174,7 @@ namespace $ {
 			const body = [ plus.struct( 'const', [ plus.struct( obj ), parent_call ] ) ]
 			for( const over of plus.kids ) {
 				const over_name = name_of.call( this, over )
-				const orig = over_name
-				body.push( plus.struct( 'const', [ plus.struct( orig ), field( over, obj, over_name ) ] ) )
-
-				const over_context: Context = {
-					chain: [ ...context.chain ?? [], over_name ],
-					original: orig,
-					receiver: obj,
-					member: over,
-				}
-				const over_val = over.hack<Context>( belt, over_context )
-				const parts = this.$mol_view_tree2_prop_parts( over )
-				const operator = over.kids[0]?.type
-				const delegate = operator === '<=>' || operator === '='
-				const statements = [
-					... parts.next && ! delegate ? [
-						over.struct( 'if', [
-							over.struct( '(!==)', [ over.struct( 'next' ), over.struct( 'undefined' ) ] ),
-							over.struct( 'return', [ over.struct( 'next' ) ] ),
-						] ),
-					] : [],
-					... over_val.slice( 0, -1 ),
-					over.struct( 'return', over_val.slice( -1 ) ),
-				]
-				body.push( over.struct( '=', [
-					field( over, obj, over_name ),
-					over.struct( '=>', [
-						params_of.call( this, over ),
-						over.struct( '{;}', statements ),
-					] ),
-				] ) )
-				if( ! delegate && ( parts.next || operator === '+' ) ) {
-					body.push( invoke( over, over.struct( parts.key ? '$mol_mem_key' : '$mol_mem' ), [
-						over.struct( obj ), over.data( over_name ),
-					] ) )
-				}
+				body.push( ... override( over, obj, belt, [ ...context.chain ?? [], over_name ] ) )
 			}
 
 			return [ ...body, plus.struct( obj ) ]
@@ -186,13 +199,10 @@ namespace $ {
 			'=>': bind => [],
 			
 			'^': ( ref, belt, context )=> {
-				if( context.original ) {
+				if( context.parent ) {
 					const value = ref.kids.length
 						? invoke( ref, field( ref, 'this', name_of.call( this, ref.kids[0] ) ), args_of.call( this, ref.kids[0] ).kids )
-						: invoke( ref, field( ref, context.original, 'call' ), [
-						ref.struct( context.receiver! ),
-						... args_of.call( this, context.member ?? prop, false ).kids,
-					] )
+						: call_original( ref, context.parent )
 					return [ context.spread ? ref.struct( '...', [ value ] ) : value ]
 				}
 				return [ ref.struct( '...', [
@@ -287,29 +297,7 @@ namespace $ {
 						const over_name = name_of.call(this, over )
 
 						if( bind.type === '+' ) {
-							const orig = over_name
-							overrides.push( over.struct( 'const', [ over.struct( orig ), field( over, 'obj', over_name ) ] ) )
-							const values = over.hack<Context>( belt, {
-								chain: [ over_name ],
-								original: orig,
-								receiver: 'obj',
-								member: over,
-							} )
-							overrides.push( over.struct( '=', [
-								field( over, 'obj', over_name ),
-								over.struct( '=>', [
-									params_of.call( this, over ),
-									over.struct( '{;}', [
-										... values.slice( 0, -1 ),
-										over.struct( 'return', values.slice( -1 ) ),
-									] ),
-								] ),
-							] ) )
-							if( this.$mol_view_tree2_prop_parts( over ).key ) {
-								overrides.push( invoke( over, over.struct( '$mol_mem_key' ), [ over.struct( 'obj' ), over.data( over_name ) ] ) )
-							} else {
-								overrides.push( invoke( over, over.struct( '$mol_mem' ), [ over.struct( 'obj' ), over.data( over_name ) ] ) )
-							}
+							overrides.push( ... override( over, 'obj', belt, [ over_name ] ) )
 							continue
 						}
 
