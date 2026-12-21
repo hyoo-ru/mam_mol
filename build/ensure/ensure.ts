@@ -55,12 +55,17 @@ namespace $ {
 			const mod = this.$.$mol_file.absolute( path )
 			const target = mod.type() === 'dir' ? path : mod.parent().path()
 
-			for (const ensurer of this.ensurers()) {
-				const version = ensurer?.version(target)
-				if (version) return version
+			for (const ensurer of [ ...this.ensurers(), this.ensurer_fallback() ]) {
+				try {
+					const version = ensurer?.version(target)
+					if (version) return version
+				} catch (e) {
+					if ($mol_promise_like(e)) $mol_fail_hidden(e)
+					$mol_fail_log(e)
+				}
 			}
 
-			return this.ensurer_fallback().version(target)
+			return null
 		}
 
 		@ $mol_mem_key
