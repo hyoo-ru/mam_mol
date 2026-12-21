@@ -36,12 +36,19 @@ namespace $ {
 							}
 						}
 
+						if( input.type === '+' ) {
+							for( const over of input.kids ) {
+								const oname = this.$mol_view_tree2_prop_parts( over ).name
+								over.hack( belt, { ...context, chain: [ ...context.chain, oname ] } )
+							}
+						}
+
 						if( /^[$A-Z]/.test( input.type ) ) {
 							for( const over of input.kids ) {
 								if( over.type === '/' ) continue
 
 								const oname = this.$mol_view_tree2_prop_parts( over ).name
-								over.hack( belt, { ... context, chain: [ oname ] } )
+								over.hack( belt, { ... context, chain: [ ...context.chain, oname ] } )
 		
 							}
 						}

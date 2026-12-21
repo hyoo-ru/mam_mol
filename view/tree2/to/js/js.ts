@@ -59,7 +59,7 @@ namespace $ {
 		return bind.struct( '()', chain )
 	}
 
-	type Context = { chain?: string[] }
+	type Context = { chain?: string[], original?: string, receiver?: string, member?: $mol_tree2, spread?: boolean }
 	
 	const localized_string = $$.$mol_tree2_from_string(`
 		()
@@ -102,8 +102,76 @@ namespace $ {
 		const op = prop.kids[0]
 		const is_delegate = op?.type === '<=>' || op?.type === '='
 		if( ! is_delegate && next ) addons.push( decorate() )
+		if( op?.type === '+' && ! next ) addons.push( decorate() )
+
+		let serial = 0
+		const unique = ( prefix: string ) => `${prefix}_${++serial}`
+		const field = ( node: $mol_tree2, obj: string, key: string ) => node.struct( '()', [
+			node.struct( obj ),
+			node.struct( '[]', [ node.data( key ) ] ),
+		] )
+		const invoke = ( node: $mol_tree2, method: $mol_tree2, args: readonly $mol_tree2[] ) =>
+			node.struct( '()', [ method, node.struct( '(,)', args ) ] )
+		const extend = ( plus: $mol_tree2, belt: $mol_tree2_belt<Context>, context: Context ) => {
+			const obj = unique( 'obj' )
+			const original = context.original
+			const parent_call = original
+				? invoke( plus, field( plus, original, 'call' ), [
+					plus.struct( context.receiver! ),
+					... args_of.call( this, context.member ?? prop, false ).kids,
+				] )
+				: plus.struct( '()', [
+					plus.struct( 'super' ),
+					plus.struct( '[]', [ plus.data( name ) ] ),
+					args_of.call( this, prop, false ),
+				] )
+
+			const body = [ plus.struct( 'const', [ plus.struct( obj ), parent_call ] ) ]
+			for( const over of plus.kids ) {
+				const over_name = name_of.call( this, over )
+				const orig = unique( 'orig' )
+				body.push( plus.struct( 'const', [ plus.struct( orig ), field( over, obj, over_name ) ] ) )
+
+				const over_context: Context = {
+					chain: [ ...context.chain ?? [], over_name ],
+					original: orig,
+					receiver: obj,
+					member: over,
+				}
+				const over_val = over.hack<Context>( belt, over_context )
+				const parts = this.$mol_view_tree2_prop_parts( over )
+				const operator = over.kids[0]?.type
+				const delegate = operator === '<=>' || operator === '='
+				const statements = [
+					... parts.next && ! delegate ? [
+						over.struct( 'if', [
+							over.struct( '(!==)', [ over.struct( 'next' ), over.struct( 'undefined' ) ] ),
+							over.struct( 'return', [ over.struct( 'next' ) ] ),
+						] ),
+					] : [],
+					... over_val.slice( 0, -1 ),
+					over.struct( 'return', over_val.slice( -1 ) ),
+				]
+				body.push( over.struct( '=', [
+					field( over, obj, over_name ),
+					over.struct( '=>', [
+						params_of.call( this, over ),
+						over.struct( '{;}', statements ),
+					] ),
+				] ) )
+				if( ! delegate && ( parts.next || operator === '+' ) ) {
+					body.push( invoke( over, over.struct( parts.key ? '$mol_mem_key' : '$mol_mem' ), [
+						over.struct( obj ), over.data( over_name ),
+					] ) )
+				}
+			}
+
+			return [ ...body, plus.struct( obj ) ]
+		}
 		
 		const val = prop.hack<Context>({
+
+			'+': ( plus, belt, context ) => extend( plus, belt, context ),
 			
 			'@': ( locale, belt, context )=> {
 				const chain = context.chain?.join('_')
@@ -119,8 +187,17 @@ namespace $ {
 			
 			'=>': bind => [],
 			
-			'^': ( ref, belt, context )=> [
-				ref.struct( '...', [
+			'^': ( ref, belt, context )=> {
+				if( context.original ) {
+					const value = ref.kids.length
+						? invoke( ref, field( ref, 'this', name_of.call( this, ref.kids[0] ) ), args_of.call( this, ref.kids[0] ).kids )
+						: invoke( ref, field( ref, context.original, 'call' ), [
+						ref.struct( context.receiver! ),
+						... args_of.call( this, context.member ?? prop, false ).kids,
+					] )
+					return [ context.spread ? ref.struct( '...', [ value ] ) : value ]
+				}
+				return [ ref.struct( '...', [
 					
 					// prop ^ foo
 					ref.kids[0]?.type
@@ -150,8 +227,8 @@ namespace $ {
 						ref.struct( '(,)' )
 					] ),
 					
-				] ),
-			],
+				] ) ]
+			},
 
 			'=': bind => [ bind.struct( '()', [
 				bind.struct( 'this' ),
@@ -169,7 +246,7 @@ namespace $ {
 						input.struct('{,}',
 							input.kids.map( field => {
 								
-								if( field.type === '^' ) return field.list([ field ]).hack( belt, context )[0]
+								if( field.type === '^' ) return field.list([ field ]).hack( belt, { ...context, spread: true } )[0]
 								const field_name = (field.type || field.value).replace(/\?\w*$/, '')
 
 								return field.struct( ':', [
@@ -188,7 +265,7 @@ namespace $ {
 				}
 				
 				if( input.type[0] === '/' ) return [
-					input.struct( '[,]', input.hack( belt, context ) ),
+					input.struct( '[,]', input.hack( belt, { ...context, spread: true } ) ),
 				]
 				if( input.type && $mol_tree2_js_is_number(input.type) ) return [
 					input

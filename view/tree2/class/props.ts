@@ -32,6 +32,9 @@ namespace $ {
 		const add_inner = ( prop: $mol_tree2 ) => {
 			const { name } = this.$mol_view_tree2_prop_parts(prop)
 			const prev = props_inner[name]
+			if( prev && ( prev.kids[0]?.type === '+' || prop.kids[0]?.type === '+' ) && prev.toString() !== prop.toString() ) {
+				this.$mol_fail(err`Conflicting declarations at ${prev.span} vs ${prop.span}`)
+			}
 			if (prev && prev.kids[0]?.toString() !== prop.kids[0]?.toString()) {
 				this.$mol_fail(err`Need an equal default values at ${prev.span} vs ${prop.span}`)
 			}
@@ -59,6 +62,21 @@ namespace $ {
 			'': (left, belt, context) => {
 				let right
 				const operator = left.kids[0]
+
+				if( operator?.type === '+' ) {
+					if( left.kids.length !== 1 || ! operator.kids.length ) {
+						this.$mol_fail(err`Expected override properties at ${operator.span}`)
+					}
+					const names = new Map<string, $mol_tree2>()
+					for( const over of operator.kids ) {
+						const { name } = this.$mol_view_tree2_prop_parts( over )
+						const prev = names.get( name )
+						if( prev ) this.$mol_fail(err`Conflicting declarations at ${prev.span} vs ${over.span}`)
+						if( ! over.kids.length ) this.$mol_fail(err`Expected override value at ${over.span}`)
+						names.set( name, over )
+					}
+					context = { factory: left.clone([]) }
+				}
 
 				if (operator?.type === '=>' && context.factory) {
 					right = operator.kids[0]

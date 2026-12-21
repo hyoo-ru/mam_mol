@@ -45,7 +45,7 @@ namespace $ {
 	function return_type(this: $, klass: $mol_tree2, input: $mol_tree2) {
 		return [
 			input.data( 'ReturnType< ' ),
-			klass,
+			klass.type && klass.type !== 'line' ? klass.data( klass.type ) : klass,
 			input.data( '[\'' ),
 			name_of.call(this,  input ),
 			input.data( '\'] >' ),
@@ -126,6 +126,27 @@ namespace $ {
 				... props.map( prop => {
 					
 					const val = prop.hack({
+
+						'+': (plus, belt, context) => {
+							const member = context.prop ?? prop
+							const result = return_type.call(this, context.klass, member)
+							const host = plus.struct('line', result)
+
+							for( const over of plus.kids ) {
+								const bind = this.$mol_view_tree2_child(over)
+								if( bind.type === '=>' ) continue
+
+								const inferred = over.hack( belt, { klass: host, prop: over } )
+								types.push( type_enforce.call(
+									this,
+									over.data(`${klass.type}_${this.$mol_view_tree2_prop_parts(over).name}__${++assert_count}`),
+									inferred,
+									return_type.call(this, host, over),
+								) )
+							}
+
+							return result
+						},
 						
 						'null': val => {
 							const kid = val.kids[0]
@@ -145,10 +166,9 @@ namespace $ {
 						'=>': () => [],
 
 						'^': (input, belt, context) => {
-							const host = input.kids.length ? klass : context.klass
 							return return_type.call(
 								this,
-								host.data(host.type),
+								input.kids.length ? klass.data(klass.type) : context.klass,
 								input.kids.length ? input.kids[0] : ( context.prop ?? prop )
 							)
 						},
