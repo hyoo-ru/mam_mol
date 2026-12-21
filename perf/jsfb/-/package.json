@@ -1,6 +1,6 @@
 {
   "name": "mol_perf_jsfb",
-  "version": "0.0.1",
+  "version": "0.0.20261221164425",
   "exports": {
     "node": {
       "import": "./node.mjs",
@@ -14,6 +14,10 @@
   "module": "./web.mjs",
   "browser": "./web.js",
   "types": "./web.d.ts",
+  "dependencies": {
+    "autoinstall": "*",
+    "jsdom": "*"
+  },
   "keywords": [
     "$mol_perf_jsfb",
     "$mol_perf",
@@ -157,9 +161,5 @@
     "$mol_svg_path",
     "$mol_array_lottery",
     "$mol_wire_solid"
-  ],
-  "dependencies": {
-    "autoinstall": "*",
-    "jsdom": "*"
-  }
+  ]
 }

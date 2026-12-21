@@ -1,6 +1,6 @@
 {
   "name": "mol_syntax2",
-  "version": "0.0.1",
+  "version": "0.0.20261221164719",
   "exports": {
     "node": {
       "import": "./node.mjs",
@@ -14,10 +14,10 @@
   "module": "./web.mjs",
   "browser": "./web.js",
   "types": "./web.d.ts",
+  "dependencies": {},
   "keywords": [
     "$mol_syntax2",
     "$mol",
     "$mol_fail"
-  ],
-  "dependencies": {}
+  ]
 }

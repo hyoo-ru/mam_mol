@@ -1,6 +1,6 @@
 {
   "name": "mol_time_all",
-  "version": "1.1.1808",
+  "version": "1.1.20261221164630",
   "exports": {
     "node": {
       "import": "./node.mjs",
@@ -14,6 +14,7 @@
   "module": "./web.mjs",
   "browser": "./web.js",
   "types": "./web.d.ts",
+  "dependencies": {},
   "keywords": [
     "$mol_time_all",
     "$mol_time",
@@ -26,6 +27,5 @@
     "$mol_dev",
     "$mol_fail_hidden",
     "$mol_time_interval"
-  ],
-  "dependencies": {}
+  ]
 }

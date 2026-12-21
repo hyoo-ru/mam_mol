@@ -1,6 +1,6 @@
 {
   "name": "mol_perf_dopes",
-  "version": "0.0.1",
+  "version": "0.0.20261221164533",
   "exports": {
     "node": {
       "import": "./node.mjs",
@@ -14,6 +14,10 @@
   "module": "./web.mjs",
   "browser": "./web.js",
   "types": "./web.d.ts",
+  "dependencies": {
+    "autoinstall": "*",
+    "jsdom": "*"
+  },
   "keywords": [
     "$mol_perf_dopes",
     "$mol_perf",
@@ -134,9 +138,5 @@
     "$mol_mem_cached",
     "$mol_offline_install",
     "$mol_offline"
-  ],
-  "dependencies": {
-    "autoinstall": "*",
-    "jsdom": "*"
-  }
+  ]
 }

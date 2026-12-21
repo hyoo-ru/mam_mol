@@ -1,6 +1,6 @@
 {
   "name": "mol_app_report",
-  "version": "0.0.1",
+  "version": "0.0.20261221164709",
   "exports": {
     "node": {
       "import": "./node.mjs",
@@ -14,6 +14,10 @@
   "module": "./web.mjs",
   "browser": "./web.js",
   "types": "./web.d.ts",
+  "dependencies": {
+    "autoinstall": "*",
+    "jsdom": "*"
+  },
   "keywords": [
     "$mol_app_report",
     "$mol_app",
@@ -197,9 +201,5 @@
     "$mol_icon_menu",
     "$mol_icon_menu_up_outline",
     "$mol_icon_menu_up"
-  ],
-  "dependencies": {
-    "autoinstall": "*",
-    "jsdom": "*"
-  }
+  ]
 }

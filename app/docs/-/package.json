@@ -1,6 +1,6 @@
 {
   "name": "mol_app_docs",
-  "version": "0.0.1",
+  "version": "0.0.20261221164325",
   "exports": {
     "node": {
       "import": "./node.mjs",
@@ -14,6 +14,11 @@
   "module": "./web.mjs",
   "browser": "./web.js",
   "types": "./web.d.ts",
+  "dependencies": {
+    "autoinstall": "*",
+    "jsdom": "*",
+    "web-audio-api": "*"
+  },
   "keywords": [
     "$mol_app_docs",
     "$mol_app",
@@ -736,10 +741,5 @@
     "$mol_lights_demo",
     "$mol_locale_demo",
     "$mol_locale_select"
-  ],
-  "dependencies": {
-    "autoinstall": "*",
-    "jsdom": "*",
-    "web-audio-api": "*"
-  }
+  ]
 }

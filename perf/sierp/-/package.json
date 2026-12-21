@@ -1,6 +1,6 @@
 {
   "name": "mol_perf_sierp",
-  "version": "0.0.1",
+  "version": "0.0.20261221164441",
   "exports": {
     "node": {
       "import": "./node.mjs",
@@ -14,6 +14,10 @@
   "module": "./web.mjs",
   "browser": "./web.js",
   "types": "./web.d.ts",
+  "dependencies": {
+    "autoinstall": "*",
+    "jsdom": "*"
+  },
   "keywords": [
     "$mol_perf_sierp",
     "$mol_perf",
@@ -125,9 +129,5 @@
     "$mol_state_time",
     "$mol_state",
     "$mol_type_enforce"
-  ],
-  "dependencies": {
-    "autoinstall": "*",
-    "jsdom": "*"
-  }
+  ]
 }
