@@ -16,7 +16,7 @@ namespace $ {
 		
 		_free: Block
 		
-		constructor( size = Number.POSITIVE_INFINITY ) {
+		constructor( private readonly capacity = Number.POSITIVE_INFINITY ) {
 			
 			super()
 			
@@ -25,7 +25,7 @@ namespace $ {
 				size: 0,
 				next: {
 					from: 0,
-					size,
+					size: capacity,
 					next: null!,
 				}
 			}
@@ -109,6 +109,14 @@ namespace $ {
 			return first.next === null && first.from === 0
 		}
 		
+		/** Start of the free suffix, or null when the last byte is allocated. */
+		free_tail() {
+			let block = this._free.next
+			if( !block ) return null
+			while( block.next ) block = block.next
+			return block.from + block.size === this.capacity ? block.from : null
+		}
+
 		acquired() {
 			
 		}
