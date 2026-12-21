@@ -64,6 +64,17 @@ namespace $ {
 		parent?: { name: string, receiver: string, member: $mol_tree2 }
 		spread?: boolean
 	}
+
+	function field( node: $mol_tree2, obj: string, key: string ) {
+		return node.struct( '()', [
+			node.struct( obj ),
+			node.struct( '[]', [ node.data( key ) ] ),
+		] )
+	}
+
+	function invoke( node: $mol_tree2, method: $mol_tree2, args: readonly $mol_tree2[] ) {
+		return node.struct( '()', [ method, node.struct( '(,)', args ) ] )
+	}
 	
 	const localized_string = $$.$mol_tree2_from_string(`
 		()
@@ -86,12 +97,6 @@ namespace $ {
 		const { klass, members, addons } = acc
 		const { name, key, next } = this.$mol_view_tree2_prop_parts(prop)
 
-		const field = ( node: $mol_tree2, obj: string, key: string ) => node.struct( '()', [
-			node.struct( obj ),
-			node.struct( '[]', [ node.data( key ) ] ),
-		] )
-		const invoke = ( node: $mol_tree2, method: $mol_tree2, args: readonly $mol_tree2[] ) =>
-			node.struct( '()', [ method, node.struct( '(,)', args ) ] )
 		const memo = ( node: $mol_tree2, host: $mol_tree2, member: $mol_tree2 ) => invoke(
 			node,
 			node.struct( this.$mol_view_tree2_prop_parts( member ).key ? '$mol_mem_key' : '$mol_mem' ),
@@ -162,7 +167,8 @@ namespace $ {
 		}
 
 		const extend = ( plus: $mol_tree2, belt: $mol_tree2_belt<Context>, context: Context ) => {
-			const obj = [ 'obj', name, ...context.chain ?? [] ].join( '_' )
+			const chain = context.chain ?? []
+			const obj = [ 'obj', name, ...chain ].join( '_' )
 			const parent_call = context.parent
 				? call_original( plus, context.parent )
 				: plus.struct( '()', [
@@ -174,7 +180,7 @@ namespace $ {
 			const body = [ plus.struct( 'const', [ plus.struct( obj ), parent_call ] ) ]
 			for( const over of plus.kids ) {
 				const over_name = name_of.call( this, over )
-				body.push( ... override( over, obj, belt, [ ...context.chain ?? [], over_name ] ) )
+				body.push( ... override( over, obj, belt, [ ...chain, over_name ] ) )
 			}
 
 			return [ ...body, plus.struct( obj ) ]
