@@ -7,25 +7,27 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		resolved() {
-			const deps = new Map< $mol_file, number >()
+		override resolved() {
+			const file_deps = new Map< $mol_file, number >()
 
 			const result = this.root().resolve(
 				this.file().text(),
-				event => this.event_add( deps, event ),
+				event => this.event_add( file_deps, event ),
 			)
 
-			return { ... result, deps }
+			return { ... result, file_deps }
 		}
 
 		@ $mol_mem
 		override deps() {
-			const deps = super.deps()
+			const deps = new Map< $mol_file, number >()
 			const file = this.file()
+			const root = this.root()
+			const root_dir = root.dir()
 
-			if( /(^|\/)node_modules\//.test( file.relate( this.root().dir() ) ) ) return deps
+			if( /(^|\/)node_modules\//.test( file.relate( root_dir ) ) ) return deps
 
-			for( const [ dep, priority ] of this.resolved().deps ) {
+			for( const [ dep, priority ] of this.resolved().file_deps ) {
 				this.dep_add( deps, dep, priority )
 			}
 

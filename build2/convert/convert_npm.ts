@@ -19,28 +19,6 @@ namespace $ {
 			return scope.name().startsWith( '@' ) ? `${ scope.name() }/${ parent.name() }` : parent.name()
 		}
 
-		@ $mol_mem_key
-		members( slice: $mol_build2_package_slice ): string[] | null {
-
-			const name = this.name()
-			const members = new Set< string >()
-
-			for( const file of slice.graph().sorted ) {
-
-				const source = this.root().source( [ this.$.$mol_build2_source_ts, file ] )
-				if( !source ) continue
-
-				const file_members = source.resolved().npm.members.get( name )
-				if( file_members === undefined ) continue
-				if( file_members === null ) return null
-
-				for( const member of file_members ) members.add( member )
-
-			}
-
-			return [ ... members ].sort()
-		}
-
 		resolve_dir() {
 			let dir = this.source().parent()
 			while( dir.name() !== 'node_modules' ) dir = dir.parent()
@@ -81,22 +59,8 @@ namespace $ {
 			this.source().text()
 
 			const name = this.name()
-			const members = this.members( slice )
 
-			const named = !!members?.length && members.every( member => /^[A-Za-z_$][\w$]*$/.test( member ) )
-
-			let chunk = ''
-			try {
-				chunk = this.build( named
-					? `export { ${ members!.join( ', ' ) } } from ${ JSON.stringify( name ) }`
-					: this.entry_all()
-				)
-			} catch( error ) {
-				if( $mol_promise_like( error ) ) $mol_fail_hidden( error )
-				if( !named ) $mol_fail_hidden( error )
-				this.$.$mol_fail_log( error )
-				chunk = this.build( this.entry_all() )
-			}
+			const chunk = this.build( this.entry_all() )
 
 			const target = this.source().parent().resolve( `-npm/${ slice.prefix() }.js` )
 

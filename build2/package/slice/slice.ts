@@ -37,7 +37,7 @@ namespace $ {
 			return this.plugins().filter( Plugin => Plugin.prototype instanceof Base && this.plugin_visible( Plugin, file ) ) as unknown as Base[]
 		}
 
-		plugins_check( file: $mol_file, items: object[] ) {
+		plugins_check( file: $mol_file, items: readonly object[] ) {
 			const plugins = this.plugins() as Function[]
 			const names = items.map( item => item.constructor ).filter( ctor => plugins.includes( ctor ) ).map( ctor => ctor.name )
 			if( names.length < 2 ) return
@@ -58,7 +58,7 @@ namespace $ {
 
 		@ $mol_mem_key
 		sources( file: $mol_file ) {
-			const sources = this.source_classes( file ).flatMap( ctor => this.root().source([ ctor, file ]) ?? [] )
+			const sources = this.source_classes( file ).flatMap( ctor => this.root().source<typeof $mol_build2_source>([ ctor, file ]) ?? [] )
 			this.plugins_check( file, sources )
 			return sources
 		}
@@ -124,10 +124,11 @@ namespace $ {
 
 			const deps = new Set< string >()
 
-			for( const file of this.files() ) {
+			for( const file of this.graph().nodes ) {
 
-				const file_deps = this.root().source( [ this.$.$mol_build2_source_ts, file ] )?.resolved().npm.deps
-				file_deps?.forEach( dep => deps.add( dep ) )
+				for( const source of this.sources( file ) ) {
+					source.resolved().deps.forEach( dep => deps.add( dep ) )
+				}
 
 			}
 

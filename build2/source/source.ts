@@ -1,16 +1,5 @@
 namespace $ {
 
-	export type $mol_build2_source_npm = {
-		deps: Set< string >
-		members: Map< string, Set< string > | null >
-	}
-
-	export type $mol_build2_source_resolved = {
-		deps: Map< $mol_file, number >
-		npm: $mol_build2_source_npm
-		module: boolean
-	}
-
 	export type $mol_build2_source_resolver_event =
 		| { path?: undefined, fqn: string, priority: number }
 		| { fqn?: undefined, path: string, priority: number }
@@ -35,14 +24,22 @@ namespace $ {
 			return new Map< $mol_file, number >()
 		}
 
+		resolved() {
+			return {
+				deps: new Set< string >(),
+				module: false,
+				file_deps: new Map< $mol_file, number >(),
+			}
+		}
+
 		priority( line: string ) {
 			const indent = /^([\s\t]*)/.exec( line )!
 			return - indent[ 0 ].replace( /\t/g, '    ' ).length / 4
 		}
 
 		dep_add( deps: Map< $mol_file, number >, dep: $mol_file, priority: number ) {
-			const existed = deps.get( dep )
-			if( existed === undefined || existed < priority ) deps.set( dep, priority )
+			const existed = deps.get( dep ) ?? Number.NEGATIVE_INFINITY
+			if( existed < priority ) deps.set( dep, priority )
 		}
 
 		event_add( deps: Map< $mol_file, number >, event: $mol_build2_source_resolver_event ) {
@@ -57,7 +54,9 @@ namespace $ {
 				if( event.path[ 0 ] !== '.' ) return
 			}
 
-			this.dep_add( deps, this.lookup( path ), event.priority )
+			const dep = this.lookup( path )
+
+			this.dep_add( deps, dep, event.priority )
 		}
 
 		path_resolve( path: string ) {
@@ -80,7 +79,7 @@ namespace $ {
 			return variants.map( variant => dir.resolve( variant ) ).find( file => file.type() === 'file' ) ?? null
 		}
 
-		lookup( path: string ): $mol_file {
+		lookup( path: string ) {
 			const root = this.root()
 			const root_dir = root.dir()
 			const target = path + '/' + path.replace( /.*\//, '' )

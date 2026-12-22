@@ -91,13 +91,6 @@ namespace $ {
 			return - indent[ 0 ].replace( /\t/g, '    ' ).length / 4
 		}
 
-		npm_member_add( npm: $mol_build2_source_npm, name: string, member: string ) {
-			let existed = npm.members.get( name )
-			if( existed === null ) return
-			if( !existed ) npm.members.set( name, existed = new Set() )
-			existed.add( member )
-		}
-
 		mask_templates( source: string ) {
 
 			const mask_code = ( start: number, stop_at_brace: boolean ): [ string, number ] => {
@@ -187,12 +180,9 @@ namespace $ {
 		resolve(
 			text: string,
 			callback: ( event: $mol_build2_source_resolver_event )=> void,
-		): { npm: $mol_build2_source_npm, module: boolean } {
+		): { deps: Set< string >, module: boolean } {
 
-			const npm: $mol_build2_source_npm = {
-				deps: new Set(),
-				members: new Map(),
-			}
+			const deps = new Set< string >()
 
 			const module = this.module_of( text )
 
@@ -227,7 +217,7 @@ namespace $ {
 
 								const pkg = parts[ 1 ]
 								if( pkg ) {
-									npm.deps.add( pkg )
+									deps.add( pkg )
 
 									if( !$node_internal_check( pkg ) && pkg !== 'internal' ) {
 										callback({
@@ -237,12 +227,6 @@ namespace $ {
 										})
 									}
 
-									const member = parts[ 2 ]
-									if( member ) {
-										this.npm_member_add( npm, pkg, member )
-									} else {
-										npm.members.set( pkg, null )
-									}
 								}
 							}
 						}
@@ -259,7 +243,7 @@ namespace $ {
 				}
 			}
 
-			return { npm, module }
+			return { deps, module }
 		}
 
 	}
