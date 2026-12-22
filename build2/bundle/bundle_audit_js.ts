@@ -2,6 +2,11 @@ namespace $ {
 
 	export class $mol_build2_bundle_audit_js extends $mol_build2_bundle {
 
+		@ $mol_mem
+		protected recheck_count(next?: null): number {
+			return ($mol_wire_probe(() => this.recheck_count()) ?? -1) + 1
+		}
+
 		@ $mol_mem_key
 		slice_artifacts( slice: $mol_build2_package_slice ) {
 			const start = Date.now()
@@ -12,14 +17,14 @@ namespace $ {
 			const target = output.resolve( `${prefix}.audit.js` )
 
 			const paths = this.ts_paths( slice )
-			const versions = paths.map( path => this.$.$mol_file.absolute( path ).version() ).join( ',' )
 
-			const changes = this.checker( slice )?.recheck( versions )
+			const changes = this.checker( slice )?.recheck( this.recheck_count() )
 			if( changes ) this.checker_changes_apply( changes )
 			
 			for( const path of paths ) {
 				if( /\.d\.ts/.test( path ) ) continue
-				this.root().convert([ this.$.$mol_build2_convert_ts, this.$.$mol_file.absolute( path ) ])?.transpile_out()
+				const file = this.$.$mol_file.absolute( path )
+				this.root().convert([ this.$.$mol_build2_convert_ts, file ])?.transpile_out()
 			}
 
 			const errors = ( changes?.errors ?? [] )
@@ -47,23 +52,22 @@ namespace $ {
 			const paths = this.ts_paths( slice )
 			if( !paths.length ) return null
 
-			const handlers: $mol_build2_bundle_checker_remote = {
+			const handlers: $mol_build_checker_remote = {
 				changes: changes => this.checker_changes_apply( changes ),
 				status: ()=> {},
 			}
 
-			const workerData: $mol_build2_bundle_checker_worker_data = {
-				paths,
-				root: this.root().dir().path(),
-				options: this.root().ts_options(),
-			}
+			const root = this.root_dir().path()
 
-			return this.$.$mol_rpc_worker.make< typeof $mol_rpc_worker< $mol_build2_bundle_checker_shared > >({
+			return this.$.$mol_rpc_worker.make<typeof $mol_rpc_worker<$mol_build_checker_shared>>({
 				options: $mol_const({
 					resourceLimits: {
 						maxOldGenerationSizeMb: this.checker_max_mem(),
 					},
-					workerData,
+					workerData: {
+						paths,
+						root,
+					}
 				}),
 				uri: () => __filename,
 				handlers: () => handlers,
@@ -71,14 +75,20 @@ namespace $ {
 		}
 
 		checker_max_mem() {
-			return Number( this.$.$mol_env().MAM_CHECKER_MAX_MEM || this.$.$mol_env().MOL_BUILD_CHECKER_MAX_MEM || '2560' )
+			return Number( this.$.$mol_env().MOL_BUILD_CHECKER_MAX_MEM || '2560' )
 		}
 
 		@ $mol_action
-		checker_changes_apply( changes: $mol_build2_bundle_checker_changes ) {
+		checker_changes_apply( changes: $mol_build_checker_changes ) {
 			for( const [ path, data ] of changes.writes ) {
-				this.$.$mol_file.relative( path ).text( data, 'virt' )
+				try {
+					this.$.$mol_file.relative( path ).text( data, 'virt' )
+				} catch (e) {
+					if ($mol_promise_like(e)) $mol_fail_hidden(e)
+					$mol_fail_log(e)
+				}
 			}
+			this.recheck_count(null)
 		}
 
 		@ $mol_mem_key

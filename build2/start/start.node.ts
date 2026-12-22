@@ -5,7 +5,7 @@ namespace $ {
 	export function $mol_build2_start() {
 
 		if( !$mol_rpc_worker.is_main() ) {
-			new $mol_wire_atom( '$mol_build2_bundle_checker', ()=> $.$mol_one.$mol_build2_bundle_checker.start() ).fresh()
+			new $mol_wire_atom( '$mol_build2_start_checker', ()=> $.$mol_one.$mol_build_checker.start() ).fresh()
 			return
 		}
 

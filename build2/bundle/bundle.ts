@@ -6,6 +6,8 @@ namespace $ {
 		root(): $mol_build2_root {
 			return $mol_fail( new Error( 'root is not set' ) )
 		}
+
+		root_dir() { return this.root().dir() }
 		
 		/** Artifacts shared by all slices of pack */
 		@ $mol_mem_key
