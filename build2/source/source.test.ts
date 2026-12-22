@@ -4,7 +4,7 @@ namespace $ {
 
 		'existing dependency is ensured'() {
 			const root = new $mol_build2_root
-			const ensure = new $mol_build2_root_ensure
+			const ensure = new $mol_build_ensure
 			const ensured = [] as string[]
 			ensure.ensure = path => ( ensured.push( path ), false )
 			root.ensure = $mol_const( ensure )

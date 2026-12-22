@@ -105,11 +105,27 @@ namespace $ {
 			return pack
 		}
 
+		watching() {
+			// @todo detect dev server mode
+			return false
+		}
+
+		interactive() { return process.stdout.isTTY }
+
+		pull_timeout() {
+			let timeout = Number(this.$.$mol_env().MOL_BUILD_PULL_TIMEOUT)
+			if ( Number.isNaN(timeout) ) timeout = this.watching() ? 5_000 : 120_000
+
+			return timeout
+		}
+
 		@ $mol_mem
 		ensure() {
-			const ensure = new this.$.$mol_build2_root_ensure
-			ensure.root = $mol_const( this )
-			return ensure
+			return this.$.$mol_build_ensure.make({
+				root: () => this.dir(),
+				interactive: () => this.interactive(),
+				pull_timeout: () => this.pull_timeout(),
+			})
 		}
 
 		@ $mol_mem_key

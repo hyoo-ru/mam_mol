@@ -2,7 +2,7 @@ namespace $ {
 
 	function pack( name: string ) {
 		const root = new $mol_build2_root
-		const ensure = new $mol_build2_root_ensure
+		const ensure = new $mol_build_ensure
 		ensure.ensure = ()=> false
 		root.ensure = $mol_const( ensure )
 		return root.pack( root.dir().resolve( `mol/build2/fixture/${ name }` ) )

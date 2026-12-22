@@ -2,7 +2,7 @@ namespace $ {
 
 	function artifacts( name: string, Bundle: typeof $mol_build2_bundle, Slice: typeof $mol_build2_package_slice ) {
 		const root = new $mol_build2_root
-		const ensure = new $mol_build2_root_ensure
+		const ensure = new $mol_build_ensure
 		ensure.ensure = ()=> false
 		root.ensure = $mol_const( ensure )
 		const pack = root.pack( root.dir().resolve( `mol/build2/fixture/${ name }` ) )
@@ -11,7 +11,7 @@ namespace $ {
 
 	function npm_pack( name: string ) {
 		const root = new $mol_build2_root
-		const ensure = new $mol_build2_root_ensure
+		const ensure = new $mol_build_ensure
 		ensure.ensure = ()=> false
 		root.ensure = $mol_const( ensure )
 		const pack = root.pack( root.dir().resolve( `mol/build2/fixture/${ name }` ) )
