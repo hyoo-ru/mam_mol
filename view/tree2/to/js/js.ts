@@ -315,7 +315,7 @@ namespace $ {
 
 						const body = [
 							args_of.call(this, over ),
-							over.struct( '()', over.hack( belt, { chain: [ over.type ] } )),
+							over.struct( '()', over.hack( belt, { chain: [ over_name ] } )),
 						]
 
 						overrides.push(

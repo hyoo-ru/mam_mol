@@ -1,6 +1,47 @@
 namespace $ {
 
 	$mol_test({
+		'Locale keys match generated methods'() {
+			const d = '$'
+			const source = `
+				${d}logo ${d}mol_object
+					title \\original
+					description \\original
+				${d}head ${d}mol_object
+					Logo ${d}logo
+				${d}page ${d}mol_object
+					Head ${d}head
+					Item*? ${d}logo
+				${d}app ${d}page
+					title @ \\Root
+					Standalone ${d}logo
+						title? @ \\Writable
+						description*? @ \\Indexed
+					Head ^
+						Logo ^
+							title @ \\Nested
+					Item*? ^
+						description @ \\Keyed
+					config *
+						label @ \\Dictionary
+						nested *
+							label @ \\Deep
+			`
+			const locales = $mol_view_tree2_to_locale.call( $$, $mol_tree2_from_string.call( $$, source ) )
+			const classes = $mol_view_tree2_to_js_test_run( source )
+			const keys = [] as string[]
+			Object.assign( classes, { $mol_locale: { text: ( key: string ) => { keys.push( key ); return key } } } )
+			const app = classes[ d + 'app' ].make({ $: classes })
+			app.title()
+			app.Standalone().title()
+			app.Standalone().description('a')
+			app.Head().Logo().title()
+			app.Item('a').description()
+			app.config()
+			$mol_assert_equal( keys.sort(), Object.keys( locales ).sort() )
+			$mol_assert_equal( Object.values( locales ).sort(), [ 'Root', 'Writable', 'Indexed', 'Nested', 'Keyed', 'Dictionary', 'Deep' ].sort() )
+		},
+
 		'Inline super property'() {
 			const d = '$'
 			const classes = $mol_view_tree2_to_js_test_run( `
