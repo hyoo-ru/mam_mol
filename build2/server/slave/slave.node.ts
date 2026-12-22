@@ -1,7 +1,7 @@
 namespace $ {
 
 	type $mol_build2_server_slave_host = {
-		requested_bundle_artifacts( path: string, name: string ): $mol_file2[]
+		requested_bundle_artifacts( path: string, name: string ): $mol_file[]
 	}
 
 	export class $mol_build2_server_slave extends $mol_object2 {

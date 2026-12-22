@@ -2,7 +2,7 @@ namespace $ {
 
 	export class $mol_build2_convert_npm extends $mol_build2_convert {
 
-		static match( file: $mol_file2 ): boolean {
+		static match( file: $mol_file ): boolean {
 			if( file.name() !== 'package.json' ) return false
 
 			const parent = file.parent()

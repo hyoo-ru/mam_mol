@@ -2,7 +2,7 @@ namespace $ {
 
 	export class $mol_build2_fixture_shout extends $mol_build2_convert {
 
-		static match( file: $mol_file2 ) {
+		static match( file: $mol_file ) {
 			return /\.(shout|whisper)$/.test( file.name() )
 		}
 

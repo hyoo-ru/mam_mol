@@ -2,7 +2,7 @@ namespace $ {
 
 	class $mol_build2_root_test_hello extends $mol_build2_convert {
 
-		static match( file: $mol_file2 ) {
+		static match( file: $mol_file ) {
 			return /\.hello$/.test( file.name() )
 		}
 

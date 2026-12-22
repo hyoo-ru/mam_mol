@@ -2,7 +2,7 @@ namespace $ {
 
 	export class $mol_build2_package_slice_web extends $mol_build2_package_slice {
 
-		filter( file: $mol_file2 ) {
+		filter( file: $mol_file ) {
 			if( !super.filter( file ) ) return false
 			if( /\.node\./.test( file.name() ) ) return false
 			return true
@@ -24,7 +24,7 @@ namespace $ {
 
 	export class $mol_build2_package_slice_web_prod extends $mol_build2_package_slice_web {
 
-		filter( file: $mol_file2 ) {
+		filter( file: $mol_file ) {
 			if( !super.filter( file ) ) return false
 			if( /\.(test|dev)\./.test( file.name() ) ) return false
 			return true
@@ -42,7 +42,7 @@ namespace $ {
 			return this.root().bundle_test_classes()
 		}
 		
-		filter( file: $mol_file2 ) {
+		filter( file: $mol_file ) {
 			if( !super.filter( file ) ) return false
 			return true
 		}

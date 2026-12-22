@@ -2,7 +2,7 @@ namespace $ {
 
 	export class $mol_build2_source_view_tree extends $mol_build2_source {
 
-		static match( file: $mol_file2 ): boolean {
+		static match( file: $mol_file ): boolean {
 			return /\.view\.tree$/.test( file.name() )
 		}
 

@@ -2,7 +2,7 @@ namespace $ {
 
 	export class $mol_build2_convert_bin extends $mol_build2_convert {
 
-		static match( file: $mol_file2 ): boolean {
+		static match( file: $mol_file ): boolean {
 
 			const name = file.name()
 
