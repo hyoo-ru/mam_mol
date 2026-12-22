@@ -4,7 +4,8 @@ namespace $ {
 
 	export type $mol_build_checker_shared = {
 		recheck(version?: number): $mol_build_checker_changes | null
-		transpile(text: string): { map: $mol_sourcemap_raw, text: string }
+		paths_update(next?: readonly string[]): void
+		transpile(text: string, is_module?: boolean, file_name?: string): { map: $mol_sourcemap_raw, text: string }
 	}
 
 	export type $mol_build_checker_remote = {
@@ -24,8 +25,10 @@ namespace $ {
 		config_path?: string
 	}
 
-	export class $mol_build_checker extends $mol_object {
-		paths() { return this.worker_data().paths ?? [] }
+	export class $mol_build_checker extends $mol_object implements $mol_build_checker_shared {
+		@ $mol_mem
+		paths(next?: readonly string[]) { return next ?? this.worker_data().paths ?? [] }
+		paths_update(next?: readonly string[]) { this.paths(next) }
 		root() { return this.worker_data().root ?? '' }
 
 		protected config_path() { return this.worker_data().config_path }
@@ -154,10 +157,17 @@ namespace $ {
 			return this.changes_cut()
 		}
 
-		transpile(src: string) {
-			const compilerOptions = this.options()
+		transpile(src: string, is_module?: boolean, file_name?: string) {
+			const opts = this.options()
+			const compilerOptions = is_module
+				? { ...opts, module: $node.typescript.ModuleKind.CommonJS, noEmitHelpers: false }
+				: opts
 			const root = this.root()
-			const res = $node.typescript.transpileModule( src , { compilerOptions } )
+			const res = $node.typescript.transpileModule( src , {
+				compilerOptions,
+				fileName: file_name,
+				reportDiagnostics: true,
+			} )
 
 			if( res.diagnostics?.length ) {
 				throw new Error( $node.typescript.formatDiagnostic( res.diagnostics[0] , {
@@ -182,6 +192,14 @@ namespace $ {
 			if (! paths.length) return null
 			const options = this.options()
 			const root = this.root()
+
+			const prev = $mol_wire_probe(() => this.host())
+
+			if (prev) {
+				// что б небыло одновременно 2х запущенных компилеров в момент, когда paths поменялся и мы создаем новый инстанс
+				prev.destructor()
+				prev.destructor = () => {}
+			}
 
 			const host = $node.typescript.createWatchCompilerHost(
 

@@ -42,40 +42,22 @@ namespace $ {
 			return [ target ]
 		}
 
-		@ $mol_mem_key
-		checker( slice: $mol_build2_package_slice ) {
+		protected checker( slice: $mol_build2_package_slice ) {
 			return this.checker_rpc( slice )?.remote() ?? null
 		}
 
 		@ $mol_mem_key
-		checker_rpc( slice: $mol_build2_package_slice ) {
+		protected checker_rpc( slice: $mol_build2_package_slice ) {
 			const paths = this.ts_paths( slice )
 			if( !paths.length ) return null
 
-			const handlers: $mol_build_checker_remote = {
-				changes: changes => this.checker_changes_apply( changes ),
-				status: ()=> {},
-			}
-
 			const root = this.root_dir().path()
 
-			return this.$.$mol_rpc_worker.make<typeof $mol_rpc_worker<$mol_build_checker_shared>>({
-				options: $mol_const({
-					resourceLimits: {
-						maxOldGenerationSizeMb: this.checker_max_mem(),
-					},
-					workerData: {
-						paths,
-						root,
-					}
-				}),
-				uri: () => __filename,
-				handlers: () => handlers,
+			return this.$.$mol_build_checker_worker.make({
+				root: $mol_const(root),
+				paths: $mol_const(paths),
+				add: changes => this.checker_changes_apply(changes),
 			})
-		}
-
-		checker_max_mem() {
-			return Number( this.$.$mol_env().MOL_BUILD_CHECKER_MAX_MEM || '2560' )
 		}
 
 		@ $mol_action

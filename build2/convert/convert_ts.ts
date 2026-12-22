@@ -21,7 +21,7 @@ namespace $ {
 
 			const js = source.parent().resolve( source.name() + '.js' )
 
-			const text = res.outputText.replace( /^\/\/#\ssourceMappingURL=[^\n]*/mg, '//' + source.relate() ) + '\n'
+			const text = res.text + '//' + source.relate() + '\n'
 
 			js.text( text, 'virt' )
 			js.text()
@@ -33,7 +33,7 @@ namespace $ {
 			const source = this.source()
 			const res = this.transpile_out()
 			const map = source.parent().resolve( source.name() + '.js.map' )
-			map.text( res.sourceMapText ?? '', 'virt' )
+			map.text( JSON.stringify(res.map ?? {}), 'virt' )
 			map.text()
 			return map
 		}
@@ -42,31 +42,10 @@ namespace $ {
 		transpile_out() {
 			const source = this.source()
 
-			const options = this.root().ts_options()
-			const module = this.root().source([ this.$.$mol_build2_source_ts, source ])?.module()
+			const is_module = this.root().source([ this.$.$mol_build2_source_ts, source ])?.module()
 
-			const res = $node.typescript.transpileModule( source.text(), {
-				compilerOptions: module
-					? { ... options, module: $node.typescript.ModuleKind.CommonJS, noEmitHelpers: false }
-					: options,
-				fileName: source.path(),
-				reportDiagnostics: true,
-			})
-
-			if( res.diagnostics?.length ) {
-				return $mol_fail( new Error(
-					$node.typescript.formatDiagnosticsWithColorAndContext(
-						res.diagnostics,
-						{
-							getCanonicalFileName: ( path: string )=> path,
-							getCurrentDirectory: $node.typescript.sys.getCurrentDirectory,
-							getNewLine: () => $node.typescript.sys.newLine,
-						}
-					)
-				) )
-			}
-
-			return res
+			const src_text = source.text()
+			return this.root().checker().transpile(src_text, is_module, source.path())
 		}
 		
 	}

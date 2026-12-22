@@ -32,58 +32,27 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		checker_global() {
-			const handlers: $mol_build_checker_remote = {
-				changes: changes => this.checker_changes_add(changes),
-				status: () => {},
-			}
-
-			return this.$.$mol_rpc_worker.make<typeof $mol_rpc_worker<$mol_build_checker_shared>>({
-				options: $mol_const({
-					resourceLimits: {
-						maxOldGenerationSizeMb: this.checker_max_mem(),
-					},
-					workerData: {
-						root: this.root().path(),
-					}
-				}),
-				uri: () => __filename,
-				handlers: () => handlers,
+		protected checker_global() {
+			return this.$.$mol_build_checker_worker.make({
+				root: () => this.root().path(),
+				add: changes => this.checker_changes_add(changes),
 			})
 		}
 
 		@ $mol_mem_key
-		checker_rpc( { path , exclude , bundle } : { path : string , bundle : string , exclude : readonly string[] } ) {
+		protected checker_app( { path , exclude , bundle } : { path : string , bundle : string , exclude : readonly string[] }) {
 			const paths = this.tsPaths({ path , exclude , bundle })
-			if (! paths.length) return null
+			if( !paths.length ) return null
 
-			const handlers: $mol_build_checker_remote = {
-				changes: changes => this.checker_changes_add(changes),
-				status: () => {},
-			}
-
-			return this.$.$mol_rpc_worker.make<typeof $mol_rpc_worker<$mol_build_checker_shared>>({
-				options: $mol_const({
-					resourceLimits: {
-						maxOldGenerationSizeMb: this.checker_max_mem(),
-					},
-					workerData: {
-						paths,
-						root: this.root().path(),
-					}
-				}),
-				uri: () => __filename,
-				handlers: () => handlers,
+			return this.$.$mol_build_checker_worker.make({
+				root: () => this.root().path(),
+				paths: () => paths,
+				add: changes => this.checker_changes_add(changes),
 			})
 		}
 
-		checker_max_mem() {
-			return Number(this.$.$mol_env().MOL_BUILD_CHECKER_MAX_MEM || '2560')
-		}
-
-		checker( params: { path : string , bundle : string , exclude : readonly string[] } ) {
-			const checker = this.checker_rpc(params)
-			return checker?.remote() ?? null
+		checker( key : { path : string , bundle : string , exclude : readonly string[] } ) {
+			return this.checker_app(key)?.remote() ?? null
 		}
 
 		@ $mol_mem
@@ -422,7 +391,7 @@ namespace $ {
 
 			if( /\.tsx?$/.test( src.name() ) ) {
 
-				const transpiled = this.checker_global().remote().transpile(src_text)
+				const transpiled = this.checker_global().transpile(src_text)
 				const file = src.relate()
 
 				return { text: transpiled.text, map: { ... transpiled.map, file, sources: [ file ] } }

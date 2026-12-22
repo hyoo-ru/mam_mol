@@ -105,11 +105,6 @@ namespace $ {
 			return pack
 		}
 
-		watching() {
-			// @todo detect dev server mode
-			return false
-		}
-
 		interactive() { return process.stdout.isTTY }
 
 		pull_timeout_default() { return 120_000 }
@@ -171,11 +166,10 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		ts_options() {
-			const config = JSON.parse( this.dir().resolve( 'tsconfig.json' ).text() )
-			const res = $node.typescript.parseJsonConfigFileContent( config, $node.typescript.sys, this.dir().path() )
-			if( res.errors.length ) throw res.errors
-			return res.options
+		checker() {
+			return this.$.$mol_build_checker_worker.make({
+				root: () => this.dir().path(),
+			})
 		}
 
 	}
