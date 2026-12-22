@@ -112,7 +112,7 @@ namespace $ {
 			let assert_count = 0
 			const parent = this.$mol_view_tree2_child(klass)
 			const props = this.$mol_view_tree2_class_props(klass)
-			const aliases = [] as $mol_tree2[]
+			const main = klass.data( klass.type )
 			const context = { klass: [ parent.data( parent.type ) ] as readonly $mol_tree2[], prop: null as null | $mol_tree2 }
 			const klass_name = klass.type.slice(1)
 			const enforce_children = (
@@ -157,13 +157,15 @@ namespace $ {
 						
 						'@': ( locale, belt )=> locale.hack( belt ),
 						
-						'<=>': (input) => return_type.call(this, [ klass.data( klass.type ) ], this.$mol_view_tree2_child(input)),
-						'<=': (input) => return_type.call(this, [ klass.data( klass.type ) ], this.$mol_view_tree2_child(input)),
+						'<=>': (input) => return_type.call(this, [ main ], this.$mol_view_tree2_child(input)),
+						'<=': (input) => return_type.call(this, [ main ], this.$mol_view_tree2_child(input)),
 						'=>': () => [],
 
 						'^': (input, belt, context) => {
+							const fallback = context.prop ?? prop
+							const member = input.kids[0] ?? fallback
 							if( input.kids[0]?.kids.length ) {
-								const result = return_type.call(this, context.klass, context.prop ?? prop)
+								const result = return_type.call(this, context.klass, fallback)
 								enforce_children(
 									input.kids, result,
 									name => `${klass.type}_${name}__${++assert_count}`,
@@ -173,8 +175,8 @@ namespace $ {
 							}
 							return return_type.call(
 								this,
-								input.kids.length ? [ klass.data(klass.type) ] : context.klass,
-								input.kids.length ? input.kids[0] : ( context.prop ?? prop )
+								input.kids.length ? [ main ] : context.klass,
+								member
 							)
 						},
 
@@ -182,7 +184,7 @@ namespace $ {
 							const left = input.kids[0]
 							const right = left.kids[0]
 							if( right.kids.length ) {
-								let host = [ klass.data( klass.type ) ]
+								let host = [ main ]
 								let member = left
 								while( member.kids.length ) {
 									host = return_type.call( this, host, member )
@@ -205,7 +207,6 @@ namespace $ {
 										right_parts[conflict]} at ${right.span}`)
 							}
 
-							const main = klass.data(klass.type)
 							const prop_parts = this.$mol_view_tree2_prop_parts(prop)
 							const method = prop.data(`${ klass.type }_${prop_parts.name}`)
 							const second_main = left_parts.key || left_parts.next ? main : left.struct('line',
@@ -383,7 +384,6 @@ namespace $ {
 					] )
 					
 				} ).filter($mol_guard_defined),
-				... aliases,
 				klass.data( '}' ),
 				descr.data(''),
 			)

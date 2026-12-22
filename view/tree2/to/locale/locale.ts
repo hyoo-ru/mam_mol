@@ -36,7 +36,8 @@ namespace $ {
 							}
 						}
 
-						if( input.type === '^' && input.kids[0]?.kids.length || /^[$A-Z]/.test( input.type ) ) {
+						const is_override = input.type === '^' && !! input.kids[0]?.kids.length || /^[$A-Z]/.test( input.type )
+						if( is_override ) {
 							for( const over of input.kids ) {
 								if( over.type === '/' ) continue
 

@@ -106,6 +106,21 @@ namespace $ {
 			node, field( node, parent.name, 'call' ),
 			[ node.struct( parent.receiver ), ... args_of.call( this, parent.member, false ).kids ],
 		)
+		const super_call = ( node: $mol_tree2 ) => node.struct( '()', [
+			node.struct( 'super' ),
+			node.struct( '[]', [ node.data( name ) ] ),
+			args_of.call( this, prop, false ),
+		] )
+		const method_body = ( node: $mol_tree2, parts: { next: string }, val: $mol_tree2[], delegate: boolean ) => node.struct( '{;}', [
+			... parts.next && ! delegate ? [
+				node.struct( 'if', [
+					node.struct( '(!==)', [ node.struct( 'next' ), node.struct( 'undefined' ) ] ),
+					node.struct( 'return', [ node.struct( 'next' ) ] ),
+				] ),
+			] : [],
+			... val.slice( 0, -1 ),
+			node.struct( 'return', val.slice( -1 ) ),
+		] )
 
 		const decorate = ()=> {
 			return invoke(
@@ -143,21 +158,11 @@ namespace $ {
 			const parts = this.$mol_view_tree2_prop_parts( over )
 			const operator = over.kids[0]?.type
 			const delegate = operator === '<=>' || operator === '='
-			const statements = [
-				... parts.next && ! delegate ? [
-					over.struct( 'if', [
-						over.struct( '(!==)', [ over.struct( 'next' ), over.struct( 'undefined' ) ] ),
-						over.struct( 'return', [ over.struct( 'next' ) ] ),
-					] ),
-				] : [],
-				... over_val.slice( 0, -1 ),
-				over.struct( 'return', over_val.slice( -1 ) ),
-			]
 			body.push( over.struct( '=', [
 				field( over, obj, over_name ),
 				over.struct( '=>', [
 					params_of.call( this, over ),
-					over.struct( '{;}', statements ),
+					method_body( over, parts, over_val, delegate ),
 				] ),
 			] ) )
 			if( ! delegate && ( parts.next || operator === '^' && over.kids[0].kids.length ) ) {
@@ -171,11 +176,7 @@ namespace $ {
 			const obj = [ 'obj', name, ...chain ].join( '_' )
 			const parent_call = context.parent
 				? call_original( super_op, context.parent )
-				: super_op.struct( '()', [
-					super_op.struct( 'super' ),
-					super_op.struct( '[]', [ super_op.data( name ) ] ),
-					args_of.call( this, prop, false ),
-				] )
+				: super_call( super_op )
 
 			const body = [ super_op.struct( 'const', [ super_op.struct( obj ), parent_call ] ) ]
 			for( const over of super_op.kids ) {
@@ -207,18 +208,14 @@ namespace $ {
 				if( ref.kids.length && ! context.spread && ref.kids[0].kids.length ) {
 					return extend( ref, belt, context )
 				}
-				if( ! context.parent && ! context.chain && ! context.spread && ! ref.kids.length ) {
-					return [ ref.struct( '()', [
-						ref.struct( 'super' ),
-						ref.struct( '[]', [ ref.data( name ) ] ),
-						args_of.call( this, prop, false ),
-					] ) ]
-				}
 				if( context.parent ) {
 					const value = ref.kids.length
 						? invoke( ref, field( ref, 'this', name_of.call( this, ref.kids[0] ) ), args_of.call( this, ref.kids[0] ).kids )
 						: call_original( ref, context.parent )
 					return [ context.spread ? ref.struct( '...', [ value ] ) : value ]
+				}
+				if( ! ref.kids.length && ! context.chain && ! context.spread ) {
+					return [ super_call( ref ) ]
 				}
 				return [ ref.struct( '...', [
 					
@@ -364,21 +361,7 @@ namespace $ {
 			prop.struct( '.', [
 				prop.data( name ),
 				params_of.call(this, prop ),
-				prop.struct( '{;}', [
-					... next && ! is_delegate ? [
-						prop.struct( 'if', [
-							prop.struct( '(!==)', [
-								prop.struct( 'next' ),
-								prop.struct( 'undefined' ),
-							] ),
-							prop.struct( 'return', [
-								prop.struct( 'next' ),
-							] ),
-						] ),
-					] : [],
-					... val.slice( 0, -1 ),
-					prop.struct( 'return', val.slice( -1 ) ),
-				] ),
+				method_body( prop, { next }, val, is_delegate ),
 			] )
 		)
 

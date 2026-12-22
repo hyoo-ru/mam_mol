@@ -1,6 +1,27 @@
 namespace $ {
 
 	$mol_test({
+		'Inline super property'() {
+			const d = '$'
+			const classes = $mol_view_tree2_to_js_test_run( `
+				${d}logo ${d}mol_object
+					dom_name \\span
+				${d}page ${d}mol_object
+					Logo ${d}logo
+				${d}app ${d}page
+					Logo ^ dom_name \\div
+			` )
+			const app = classes[ d + 'app' ].make({ $: classes })
+			$mol_assert_equal( app.Logo().dom_name(), 'div' )
+		},
+
+		'Inline super rejects a property without a value'() {
+			const d = '$'
+			const tree = $mol_tree2_from_string.call( $$, `${d}child ${d}parent\n\tFoo ^ bar\n` )
+			const error = $mol_assert_fail( () => $mol_view_tree2_class_props.call( $$, tree.kids[0] ), Error )
+			$mol_assert_equal( /Expected override value/.test( error.message ), true )
+		},
+
 		'Alias through nested super properties'() {
 			const d = '$'
 			const classes = $mol_view_tree2_to_js_test_run( `
