@@ -36,14 +36,14 @@ namespace $ {
 							}
 						}
 
-						if( input.type === '+' || /^[$A-Z]/.test( input.type ) ) {
+						if( input.type === '^' && input.kids[0]?.kids.length || /^[$A-Z]/.test( input.type ) ) {
 							for( const over of input.kids ) {
 								if( over.type === '/' ) continue
 
 								const oname = this.$mol_view_tree2_prop_parts( over ).name
 								over.hack( belt, {
 									...context,
-									chain: input.type === '+' ? [ ...context.chain, oname ] : [ oname ],
+									chain: input.type === '^' ? [ ...context.chain, oname ] : [ oname ],
 								} )
 		
 							}

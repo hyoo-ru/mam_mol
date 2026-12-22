@@ -144,19 +144,6 @@ namespace $ {
 					
 					const val = prop.hack({
 
-						'+': (plus, belt, context) => {
-							const member = context.prop ?? prop
-							const result = return_type.call(this, context.klass, member)
-
-							enforce_children(
-								plus.kids, result,
-								name => `${klass.type}_${name}__${++assert_count}`,
-								over => over.hack( belt, { klass: result, prop: over } ),
-							)
-
-							return result
-						},
-						
 						'null': val => {
 							const kid = val.kids[0]
 
@@ -175,6 +162,15 @@ namespace $ {
 						'=>': () => [],
 
 						'^': (input, belt, context) => {
+							if( input.kids[0]?.kids.length ) {
+								const result = return_type.call(this, context.klass, context.prop ?? prop)
+								enforce_children(
+									input.kids, result,
+									name => `${klass.type}_${name}__${++assert_count}`,
+									over => over.hack( belt, { klass: result, prop: over } ),
+								)
+								return result
+							}
 							return return_type.call(
 								this,
 								input.kids.length ? [ klass.data(klass.type) ] : context.klass,
@@ -185,6 +181,15 @@ namespace $ {
 						'=': (input) => {
 							const left = input.kids[0]
 							const right = left.kids[0]
+							if( right.kids.length ) {
+								let host = [ klass.data( klass.type ) ]
+								let member = left
+								while( member.kids.length ) {
+									host = return_type.call( this, host, member )
+									member = member.kids[0]
+								}
+								return return_type.call( this, host, member )
+							}
 
 							const left_parts = this.$mol_view_tree2_prop_parts(left)
 							const right_parts = this.$mol_view_tree2_prop_parts(right)

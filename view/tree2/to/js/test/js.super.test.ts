@@ -1,16 +1,83 @@
 namespace $ {
 
 	$mol_test({
+		'Alias through nested super properties'() {
+			const d = '$'
+			const classes = $mol_view_tree2_to_js_test_run( `
+				${d}logo ${d}mol_object
+					title \\logo
+				${d}head ${d}mol_object
+					Logo ${d}logo
+				${d}page ${d}mol_object
+					Head ${d}head
+				${d}app ${d}page
+					Head ^
+						Logo ^
+							title => title
+			` )
+			const app = classes[ d + 'app' ].make({ $: classes })
+			$mol_assert_equal( app.title(), 'logo' )
+			$mol_assert_equal( app.title(), app.Head().Logo().title() )
+			$mol_assert_equal( Object.hasOwn( classes[ d + 'app' ].prototype, 'Head' ), false )
+		},
+
+		'Aliases at different depths share inherited factories'() {
+			const d = '$'
+			const classes = $mol_view_tree2_to_js_test_run( `
+				${d}logo ${d}mol_object
+					title \\logo
+					uri \\original
+				${d}head ${d}mol_object
+					title \\head
+					Logo ${d}logo
+				${d}page ${d}mol_object
+					Head ${d}head
+				${d}app ${d}page
+					Head ^
+						title => head_title
+						Logo ^
+							title => logo_title
+							uri => logo_uri
+			` )
+			const app = classes[ d + 'app' ].make({ $: classes })
+			$mol_assert_equal( app.head_title(), app.Head().title() )
+			$mol_assert_equal( app.logo_title(), app.Head().Logo().title() )
+			$mol_assert_equal( app.logo_uri(), app.Head().Logo().uri() )
+			$mol_assert_equal( Object.hasOwn( classes[ d + 'app' ].prototype, 'Head' ), false )
+		},
+
+		'Aliases follow overridden nested factories'() {
+			const d = '$'
+			const classes = $mol_view_tree2_to_js_test_run( `
+				${d}logo ${d}mol_object
+					title \\original
+					uri \\original
+				${d}head ${d}mol_object
+					Logo ${d}logo
+				${d}page ${d}mol_object
+					Head ${d}head
+				${d}app ${d}page
+					Head ^
+						Logo ^
+							title => logo_title
+							uri \\changed
+			` )
+			const app = classes[ d + 'app' ].make({ $: classes })
+			$mol_assert_equal( app.logo_title(), app.Head().Logo().title() )
+			$mol_assert_equal( app.Head().Logo().uri(), 'changed' )
+			$mol_assert_equal( app.Head(), app.Head() )
+			$mol_assert_equal( app.Head().Logo(), app.Head().Logo() )
+		},
+
 		'Reject a named property after a caret'() {
 			const d = '$'
-			const error = $mol_assert_fail( () => {
-				const tree = $mol_tree2_from_string.call( $$, `
-					${d}child ${d}parent
-						Foo ^ bar
-				` )
-				$mol_view_tree2_class_props.call( $$, tree.kids[0] )
-			}, Error )
-			$mol_assert_equal( error.message.includes( 'Override properties must be on separate lines' ), true )
+			for( const declaration of [ 'Foo ^ bar', 'Foo ^ Button title \\Override' ] ) {
+				const error = $mol_assert_fail( () => {
+					const tree = $mol_tree2_from_string.call( $$, `${d}child ${d}parent\n\t${declaration}\n` )
+					$mol_view_tree2_class_props.call( $$, tree.kids[0] )
+				}, Error )
+				$mol_assert_equal( /Expected override value|Expected override properties/.test( error.message ), true )
+			}
 		},
 
 		'Caret inherits values and spreads named properties'() {
@@ -44,8 +111,7 @@ namespace $ {
 					spreads *
 						foo <= Page ${d}page
 							Head ^
-								Logo ^
-									dom_name \\div
+								Logo ^ dom_name \\div
 			` )
 			const app = classes[ d + 'app' ].make({ $: classes })
 			const page = app.spreads().foo
@@ -104,14 +170,13 @@ namespace $ {
 			for( const declarations of [
 				'Button \\plain\n\tButton ^\n\t\ttitle \\Hello',
 				'Button ^\n\t\ttitle \\Hello\n\tButton \\plain',
-				'Button +\n\t\ttitle \\Hello',
 				'Button ^\n\t\ttitle \\one\n\t\ttitle \\two',
 			] ) {
 				const error = $mol_assert_fail( () => {
 					const tree = $mol_tree2_from_string.call( $$, `${d}child ${d}parent\n\t${declarations}\n` )
 					$mol_view_tree2_class_props.call( $$, tree.kids[0] )
 				}, Error )
-				$mol_assert_equal( /Conflicting declarations|Override properties|override properties|Duplicate override|Use \^/.test( error.message ), true )
+				$mol_assert_equal( /Conflicting declarations|Override properties|override properties|Duplicate override/.test( error.message ), true )
 			}
 		},
 

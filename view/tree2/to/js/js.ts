@@ -128,7 +128,7 @@ namespace $ {
 		const op = prop.kids[0]
 		const is_delegate = op?.type === '<=>' || op?.type === '='
 		if( ! is_delegate && next ) addons.push( decorate() )
-		if( op?.type === '+' && ! next ) addons.push( decorate() )
+		if( op?.type === '^' && op.kids.length && ! next ) addons.push( decorate() )
 
 		const override = ( over: $mol_tree2, obj: string, belt: $mol_tree2_belt<Context>, chain: string[] ) => {
 			const over_name = name_of.call( this, over )
@@ -160,36 +160,35 @@ namespace $ {
 					over.struct( '{;}', statements ),
 				] ),
 			] ) )
-			if( ! delegate && ( parts.next || operator === '+' ) ) {
+			if( ! delegate && ( parts.next || operator === '^' && over.kids[0].kids.length ) ) {
 				body.push( memo( over, over.struct( obj ), over ) )
 			}
 			return body
 		}
 
-		const extend = ( plus: $mol_tree2, belt: $mol_tree2_belt<Context>, context: Context ) => {
+		const extend = ( super_op: $mol_tree2, belt: $mol_tree2_belt<Context>, context: Context ) => {
 			const chain = context.chain ?? []
 			const obj = [ 'obj', name, ...chain ].join( '_' )
 			const parent_call = context.parent
-				? call_original( plus, context.parent )
-				: plus.struct( '()', [
-					plus.struct( 'super' ),
-					plus.struct( '[]', [ plus.data( name ) ] ),
+				? call_original( super_op, context.parent )
+				: super_op.struct( '()', [
+					super_op.struct( 'super' ),
+					super_op.struct( '[]', [ super_op.data( name ) ] ),
 					args_of.call( this, prop, false ),
 				] )
 
-			const body = [ plus.struct( 'const', [ plus.struct( obj ), parent_call ] ) ]
-			for( const over of plus.kids ) {
+			const body = [ super_op.struct( 'const', [ super_op.struct( obj ), parent_call ] ) ]
+			for( const over of super_op.kids ) {
+				if( over.kids[0]?.type === '=>' ) continue
 				const over_name = name_of.call( this, over )
 				body.push( ... override( over, obj, belt, [ ...chain, over_name ] ) )
 			}
 
-			return [ ...body, plus.struct( obj ) ]
+			return [ ...body, super_op.struct( obj ) ]
 		}
 		
 		const val = prop.hack<Context>({
 
-			'+': ( plus, belt, context ) => extend( plus, belt, context ),
-			
 			'@': ( locale, belt, context )=> {
 				const chain = context.chain?.join('_')
 
@@ -205,6 +204,9 @@ namespace $ {
 			'=>': bind => [],
 			
 			'^': ( ref, belt, context )=> {
+				if( ref.kids.length && ! context.spread && ref.kids[0].kids.length ) {
+					return extend( ref, belt, context )
+				}
 				if( ! context.parent && ! context.chain && ! context.spread && ! ref.kids.length ) {
 					return [ ref.struct( '()', [
 						ref.struct( 'super' ),
@@ -309,7 +311,7 @@ namespace $ {
 
 						const over_name = name_of.call(this, over )
 
-						if( bind.type === '+' ) {
+						if( bind.type === '^' && bind.kids.length ) {
 							overrides.push( ... override( over, 'obj', belt, [ over_name ] ) )
 							continue
 						}

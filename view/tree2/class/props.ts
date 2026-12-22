@@ -1,6 +1,6 @@
 namespace $ {
 	const err = $mol_view_tree2_error_str
-	type Context = { factory?: $mol_tree2 }
+	type Context = { factory?: $mol_tree2, extension?: $mol_tree2, path?: $mol_tree2[] }
 	const is_writable = (input: $mol_tree2) => input.type.includes('?')
 
 	export function $mol_view_tree2_class_props(
@@ -33,11 +33,11 @@ namespace $ {
 			const { name } = this.$mol_view_tree2_prop_parts(prop)
 			const prev = props_inner[name]
 			if( prev ) {
-				const plus = prev.kids[0]?.type === '+' || prop.kids[0]?.type === '+'
-				const equal = plus
+				const override = [ prev, prop ].some( item => item.kids[0]?.type === '^' && item.kids[0].kids.length > 0 )
+				const equal = override
 					? prev.toString() === prop.toString()
 					: prev.kids[0]?.toString() === prop.kids[0]?.toString()
-				if( ! equal ) this.$mol_fail( plus
+				if( ! equal ) this.$mol_fail( override
 					? err`Conflicting declarations at ${prev.span} vs ${prop.span}`
 					: err`Need an equal default values at ${prev.span} vs ${prop.span}`
 				)
@@ -59,24 +59,25 @@ namespace $ {
 			'<=>': upper,
 
 			'^': ( operator, belt, context) => {
+				if( operator === context.extension ) {
+					const kids = operator.hack( belt, { factory: context.factory, path: context.path } )
+					return [ operator.clone( kids.filter( kid => kid.kids[0]?.type !== '=>' ) ) ]
+				}
 				if (operator.kids.length === 0) return [ operator ]
 				return upper(operator, belt, context)
 			},
 
 			'': (left, belt, context) => {
 				let right
-				let operator = left.kids[0]
-				if( operator?.type === '+' ) this.$mol_fail(err`Use ^ for factory overrides at ${operator.span}`)
+				const operator = left.kids[0]
 
 				if( /^[A-Za-z]/.test( left.type ) && operator?.type === '^' && operator.kids.length ) {
-					if( operator.kids.some( kid => kid.span.row === operator.span.row ) ) {
-						this.$mol_fail(err`Override properties must be on separate lines at ${operator.span}`)
+					if( operator.kids.some( kid => kid.span.row === operator.span.row && (
+						operator.kids.length !== 1 || kid.kids.length > 1 ||
+						( /^[A-Za-z]/.test( kid.kids[0]?.type ?? '' ) && kid.kids[0].kids.length > 0 )
+					) ) ) {
+						this.$mol_fail(err`Expected override properties at ${operator.span}`)
 					}
-					operator = operator.struct( '+', operator.kids )
-					left = left.clone( [ operator ] )
-				}
-
-				if( operator?.type === '+' ) {
 					if( left.kids.length !== 1 || ! operator.kids.length ) {
 						this.$mol_fail(err`Expected override properties at ${operator.span}`)
 					}
@@ -87,7 +88,11 @@ namespace $ {
 						if( ! over.kids.length ) this.$mol_fail(err`Expected override value at ${over.span}`)
 						names.add( name )
 					}
-					context = { factory: left.clone([]) }
+					context = {
+						factory: left.clone([]),
+						extension: operator,
+						path: [ ...context.path ?? ( context.factory ? [ context.factory ] : [] ), left.clone([]) ],
+					}
 				}
 
 				if (operator?.type === '=>' && context.factory) {
@@ -97,12 +102,13 @@ namespace $ {
 					if ( is_writable( left ) !== is_writable( right ) )
 						this.$mol_fail(err`Left and right operands are not compatible at ${operator.span}`)
 
+					let source = left.clone([])
+					for( const member of [ ...context.path ?? [ context.factory ] ].reverse() ) {
+						source = member.struct( member.type.replace( /\*.*/, '*' ), [ source ] )
+					}
 					add_inner(right.clone([
 						right.struct('=', [
-							context.factory.struct(
-							context.factory.type.replace( /\*.*/, '*' ),
-								[ left.clone([]) ],
-							),
+							source,
 						]),
 					]))
 				} else if (operator?.type === "<=>") {
@@ -120,6 +126,7 @@ namespace $ {
 				}
 				
 				const hacked = left.clone( left.hack( belt, context ) )
+				if( operator?.type === '^' && operator.kids.length && ! hacked.kids[0]?.kids.length ) return []
 
 				return [ hacked ]
 			}
