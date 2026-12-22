@@ -80,17 +80,14 @@ namespace $.$$ {
 			const el = this.dom_node() as HTMLInputElement
 			if( el !== this.$.$mol_dom_context.document.activeElement ) return
 			
-			const [ from, to ] = this.selection([
-				el.selectionStart!,
-				el.selectionEnd!,
-			])
-			
-			el.selectionEnd = to
-			el.selectionStart = from
+			const from = el.selectionStart
+			const to = el.selectionEnd
+			if( from === null || to === null ) return
 
-			if( to !== from && el.selectionEnd === el.selectionStart ) {
-				el.selectionEnd = to
-			}
+			const [ next_from, next_to ] = this.selection([ from, to ])
+			if( next_from === el.selectionStart && next_to === el.selectionEnd ) return
+
+			el.setSelectionRange( next_from, next_to, el.selectionDirection ?? 'none' )
 			
 		}
 		
