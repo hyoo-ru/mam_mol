@@ -54,8 +54,18 @@ namespace $ {
 			const map = this.$.$mol_file.absolute( $node.path.resolve( process.argv[1] ) + '.map' )
 			if( !map.exists() ) $mol_fail( new Error( `Builder sourcemap not found: ${ map.path() }` ) )
 
-			const sources = JSON.parse( map.text() ).sources as string[]
-			return new Set( sources.map( source => this.module( map.parent().resolve( source ) ).path() ) )
+			const raw = JSON.parse( map.text() ) as $mol_sourcemap_raw
+			const parent = map.parent()
+			const paths = new Set<string>()
+
+			const maps_collect = (map: $mol_sourcemap_raw ) => {
+				for (const section of map.sections ?? []) maps_collect(section.map)
+				for (const source of map.sources ?? []) paths.add(this.module( parent.resolve( source ) ).path())
+			}
+
+			maps_collect(raw)
+
+			return paths
 		}
 
 		file_deps( file: $mol_file ) {
