@@ -1,6 +1,31 @@
 namespace $ {
 
 	$mol_test({
+		'Only capture original methods when used'() {
+			const d = '$'
+			const source = `
+				${d}item ${d}mol_object
+					title \\original
+					list / \\first
+				${d}page ${d}mol_object
+					Item ${d}item
+				${d}app ${d}page
+					Item ^
+						title \\Item
+						list /
+							^
+							\\last
+			`
+			const tree = $mol_tree2_from_string.call( $$, source )
+			const js = $mol_tree2_text_to_string_mapped_js.call( $$, $mol_tree2_js_to_text.call( $$, $mol_view_tree2_to_js.call( $$, tree ) ) )
+			$mol_assert_equal( /const title\s*=/.test( js ), false )
+			$mol_assert_equal( /const list\s*=/.test( js ), true )
+			const classes = $mol_view_tree2_to_js_test_run( source )
+			const item = classes[ d + 'app' ].make({ $: classes }).Item()
+			$mol_assert_equal( item.title(), 'Item' )
+			$mol_assert_equal( item.list(), [ 'first', 'last' ] )
+		},
+
 		'Locale keys match generated methods'() {
 			const d = '$'
 			const source = `

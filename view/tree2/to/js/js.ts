@@ -61,7 +61,7 @@ namespace $ {
 
 	type Context = {
 		chain?: string[]
-		parent?: { name: string, receiver: string, member: $mol_tree2 }
+		parent?: { name: string, receiver: string, member: $mol_tree2, used?: boolean }
 		spread?: boolean
 	}
 
@@ -102,10 +102,13 @@ namespace $ {
 			node.struct( this.$mol_view_tree2_prop_parts( member ).key ? '$mol_mem_key' : '$mol_mem' ),
 			[ host, node.data( name_of.call( this, member ) ) ],
 		)
-		const call_original = ( node: $mol_tree2, parent: NonNullable<Context['parent']> ) => invoke(
-			node, field( node, parent.name, 'call' ),
-			[ node.struct( parent.receiver ), ... args_of.call( this, parent.member, false ).kids ],
-		)
+		const call_original = ( node: $mol_tree2, parent: NonNullable<Context['parent']> ) => {
+			parent.used = true
+			return invoke(
+				node, field( node, parent.name, 'call' ),
+				[ node.struct( parent.receiver ), ... args_of.call( this, parent.member, false ).kids ],
+			)
+		}
 		const super_call = ( node: $mol_tree2 ) => node.struct( '()', [
 			node.struct( 'super' ),
 			node.struct( '[]', [ node.data( name ) ] ),
@@ -147,14 +150,14 @@ namespace $ {
 
 		const override = ( over: $mol_tree2, obj: string, belt: $mol_tree2_belt<Context>, chain: string[] ) => {
 			const over_name = name_of.call( this, over )
-			const body = [] as $mol_tree2[]
-			body.push( over.struct( 'const', [ over.struct( over_name ), field( over, obj, over_name ) ] ) )
-
+			const parent = { name: over_name, receiver: obj, member: over, used: false }
 			const over_context: Context = {
 				chain: chain,
-				parent: { name: over_name, receiver: obj, member: over },
+				parent,
 			}
 			const over_val = over.hack<Context>( belt, over_context )
+			const body = [] as $mol_tree2[]
+			if( parent.used ) body.push( over.struct( 'const', [ over.struct( over_name ), field( over, obj, over_name ) ] ) )
 			const parts = this.$mol_view_tree2_prop_parts( over )
 			const operator = over.kids[0]?.type
 			const delegate = operator === '<=>' || operator === '='
