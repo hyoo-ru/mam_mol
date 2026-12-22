@@ -4,32 +4,36 @@ namespace $ {
 
 		_protocols = [ 'mol_build2_reload' ]
 
+		pull_timeout_default() {
+			return 5000
+		}
+
 		@ $mol_mem
 		builder() {
-			const root = new this.$.$mol_build2_root
-			root.ensure().pull_timeout_default = ()=> 5000
-			return root
+			return this.$.$mol_build2_root.make({
+				pull_timeout_default: () => this.pull_timeout_default(),
+			})
 		}
 
 		@ $mol_mem
 		watch() {
-			const watch = new this.$.$mol_build2_server_watch
-			watch.host = $mol_const( this )
-			return watch
+			return this.$.$mol_build2_server_watch.make({
+				host: $mol_const(this)
+			})
 		}
 
 		@ $mol_mem
 		slave() {
-			const slave = new this.$.$mol_build2_server_slave
-			slave.host = $mol_const( this )
-			return slave
+			return this.$.$mol_build2_server_slave.make({
+				host: $mol_const(this),
+			})
 		}
 
 		@ $mol_mem
 		repl() {
-			const repl = new this.$.$mol_build2_server_repl
-			repl.host = $mol_const( this.slave() )
-			return repl
+			return this.$.$mol_build2_server_repl.make({
+				host: () => this.slave(),
+			})
 		}
 
 		@ $mol_mem_key

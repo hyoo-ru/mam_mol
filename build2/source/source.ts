@@ -1,7 +1,7 @@
 namespace $ {
 
 	/** Source file dependencies extractor. */
-	export class $mol_build2_source extends $mol_object2 {
+	export class $mol_build2_source extends $mol_object {
 
 		static match( _file: $mol_file ): boolean {
 			return false

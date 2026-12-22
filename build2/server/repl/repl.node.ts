@@ -5,7 +5,7 @@ namespace $ {
 		stop( command: string ): void
 	}
 
-	export class $mol_build2_server_repl extends $mol_object2 {
+	export class $mol_build2_server_repl extends $mol_object {
 
 		host(): $mol_build2_server_repl_host {
 			return $mol_fail( new Error( 'host is not set' ) )

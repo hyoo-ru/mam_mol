@@ -4,7 +4,7 @@ namespace $ {
 		web_js_artifacts( path: string ): $mol_file[]
 	}
 
-	export class $mol_build2_server_watch extends $mol_object2 {
+	export class $mol_build2_server_watch extends $mol_object {
 
 		host(): $mol_build2_server_watch_host {
 			return $mol_fail( new Error( 'host is not set' ) )

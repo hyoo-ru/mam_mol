@@ -1,7 +1,7 @@
 namespace $ {
 
 	/** Makes one bundle from all required sources. */
-	export class $mol_build2_bundle extends $mol_object2 {
+	export class $mol_build2_bundle extends $mol_object {
 		
 		root(): $mol_build2_root {
 			return $mol_fail( new Error( 'root is not set' ) )

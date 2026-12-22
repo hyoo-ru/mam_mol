@@ -1,7 +1,7 @@
 namespace $ {
 
 	/** Collects sources by dependencies. */
-	export class $mol_build2_package_slice extends $mol_object2 {
+	export class $mol_build2_package_slice extends $mol_object {
 
 		pack(): $mol_build2_package {
 			return $mol_fail( new Error( 'pack is not set' ) )

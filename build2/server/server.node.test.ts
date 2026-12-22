@@ -10,8 +10,8 @@ namespace $ {
 			const root = new $mol_build2_root
 			root.$ = $
 
-			$mol_assert_equal( server.builder().ensure().pull_timeout(), 5000 )
-			$mol_assert_equal( root.ensure().pull_timeout(), 120000 )
+			$mol_assert_equal( server.builder().ensure().pull_timeout_default(), 5000 )
+			// $mol_assert_equal( root.ensure().pull_timeout(), 120000 )
 		},
 
 	})

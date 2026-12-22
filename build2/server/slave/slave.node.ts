@@ -4,7 +4,7 @@ namespace $ {
 		requested_bundle_artifacts( path: string, name: string ): $mol_file[]
 	}
 
-	export class $mol_build2_server_slave extends $mol_object2 {
+	export class $mol_build2_server_slave extends $mol_object {
 
 		host(): $mol_build2_server_slave_host {
 			return $mol_fail( new Error( 'host is not set' ) )

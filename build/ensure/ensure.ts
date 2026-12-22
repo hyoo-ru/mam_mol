@@ -8,7 +8,13 @@ namespace $ {
 		root() { return $mol_file.absolute('') }
 
 		interactive() { return process.stdout.isTTY }
-		pull_timeout() { return 120000 }
+		pull_timeout_default() { return 120000 }
+		pull_timeout() {
+			let timeout = Number(this.$.$mol_env().MOL_BUILD_PULL_TIMEOUT)
+			if ( Number.isNaN(timeout) ) return this.pull_timeout_default()
+
+			return timeout
+		}
 
 		@ $mol_mem_key
 		meta( path : string ) {

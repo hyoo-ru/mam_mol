@@ -4,7 +4,7 @@ namespace $ {
 	type ts_Identifier = import('typescript').Identifier
 	type ts_ObjectBindingPattern = import('typescript').ObjectBindingPattern
 
-	export class $mol_build2_source_ts_npm extends $mol_object2 {
+	export class $mol_build2_source_ts_npm extends $mol_object {
 
 		deps = new Set< string >()
 

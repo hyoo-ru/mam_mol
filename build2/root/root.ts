@@ -3,7 +3,7 @@ namespace $ {
 	export type $mol_build2_plugin = typeof $mol_build2_source | typeof $mol_build2_convert | typeof $mol_build2_bundle
 
 	/** MAM Root of all sources. */
-	export class $mol_build2_root extends $mol_object2 {
+	export class $mol_build2_root extends $mol_object {
 
 		static plugins = new Set< $mol_build2_plugin >()
 
@@ -112,19 +112,14 @@ namespace $ {
 
 		interactive() { return process.stdout.isTTY }
 
-		pull_timeout() {
-			let timeout = Number(this.$.$mol_env().MOL_BUILD_PULL_TIMEOUT)
-			if ( Number.isNaN(timeout) ) timeout = this.watching() ? 5_000 : 120_000
-
-			return timeout
-		}
+		pull_timeout_default() { return 120_000 }
 
 		@ $mol_mem
 		ensure() {
 			return this.$.$mol_build_ensure.make({
 				root: () => this.dir(),
 				interactive: () => this.interactive(),
-				pull_timeout: () => this.pull_timeout(),
+				pull_timeout_default: () => this.pull_timeout_default(),
 			})
 		}
 
