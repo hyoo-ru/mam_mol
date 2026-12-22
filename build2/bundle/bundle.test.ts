@@ -4,7 +4,7 @@ namespace $ {
 		const root = new $mol_build2_root
 		const ensure = new $mol_build_ensure
 		ensure.ensure = ()=> false
-		root.ensure = $mol_const( ensure )
+		root.ensurer = $mol_const( ensure )
 		const pack = root.pack( root.dir().resolve( `mol/build2/fixture/${ name }` ) )
 		return root.bundle( Bundle ).artifacts( pack.slice( Slice ) )
 	}
@@ -13,7 +13,7 @@ namespace $ {
 		const root = new $mol_build2_root
 		const ensure = new $mol_build_ensure
 		ensure.ensure = ()=> false
-		root.ensure = $mol_const( ensure )
+		root.ensurer = $mol_const( ensure )
 		const pack = root.pack( root.dir().resolve( `mol/build2/fixture/${ name }` ) )
 		for( const slice of pack.slices() ) slice.npm_install = ()=> {}
 		return pack

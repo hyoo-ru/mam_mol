@@ -126,7 +126,7 @@ namespace $ {
 
 			for( const file of this.files() ) {
 
-				const file_deps = this.root().source( [ this.$.$mol_build2_source_ts, file ] )?.ts_source_deps().npm.deps
+				const file_deps = this.root().source( [ this.$.$mol_build2_source_ts, file ] )?.resolved().npm.deps
 				file_deps?.forEach( dep => deps.add( dep ) )
 
 			}

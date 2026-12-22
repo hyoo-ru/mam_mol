@@ -2,12 +2,12 @@ namespace $ {
 
 	export class $mol_build2_convert_view_tree extends $mol_build2_convert {
 
-		static match( file: $mol_file ): boolean {
+		static override match( file: $mol_file ): boolean {
 			return /\.view\.tree$/.test( file.name() )
 		}
 
 		@ $mol_mem
-		generated_artifacts() {
+		override generated_artifacts() {
 			return [
 				this.locale(),
 				this.script_map(),
@@ -17,7 +17,7 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		generated_sources() {
+		override generated_sources() {
 			return [
 				this.script(),
 			]

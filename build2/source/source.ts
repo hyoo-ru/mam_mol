@@ -1,5 +1,21 @@
 namespace $ {
 
+	export type $mol_build2_source_npm = {
+		deps: Set< string >
+		members: Map< string, Set< string > | null >
+	}
+
+	export type $mol_build2_source_resolved = {
+		deps: Map< $mol_file, number >
+		npm: $mol_build2_source_npm
+		module: boolean
+	}
+
+	export type $mol_build2_source_resolver_event =
+		| { path?: undefined, fqn: string, priority: number }
+		| { fqn?: undefined, path: string, priority: number }
+		| { fqn?: undefined, path?: undefined, priority: number }
+
 	/** Source file dependencies extractor. */
 	export class $mol_build2_source extends $mol_object {
 
@@ -29,13 +45,19 @@ namespace $ {
 			if( existed === undefined || existed < priority ) deps.set( dep, priority )
 		}
 
-		fqn_add( deps: Map< $mol_file, number >, fqn: string, priority: number ) {
-			const path = fqn === 'npm' ? 'mol/build2/npm' : fqn.replace( /[._]/g, '/' )
-			this.dep_add( deps, this.lookup( path ), priority )
-		}
+		event_add( deps: Map< $mol_file, number >, event: $mol_build2_source_resolver_event ) {
+			let path = 'node'
+			if( event.fqn !== undefined ) {
+				path = event.fqn === 'npm' ? 'mol/build2/npm' : event.fqn.replace( /[._]/g, '/' )
+			}
 
-		registry_add( deps: Map< $mol_file, number >, priority: number ) {
-			this.dep_add( deps, this.lookup( 'node' ), priority )
+			if( event.path !== undefined ) {
+				const dep = this.path_resolve( event.path )
+				if( dep ) this.dep_add( deps, dep, event.priority )
+				if( event.path[ 0 ] !== '.' ) return
+			}
+
+			this.dep_add( deps, this.lookup( path ), event.priority )
 		}
 
 		path_resolve( path: string ) {
@@ -59,22 +81,23 @@ namespace $ {
 		}
 
 		lookup( path: string ): $mol_file {
-
+			const root = this.root()
+			const root_dir = root.dir()
 			const target = path + '/' + path.replace( /.*\//, '' )
-			let dep = this.root().dir().resolve( target )
+			let dep = root_dir.resolve( target )
 
 			while( !dep.exists() ) {
-				if( this.root().pack( dep ).ensure() ) return dep
+				if( root.pack( dep ).ensure() ) return dep
 
 				const parent = dep.parent()
 				if( parent.type() === 'dir' ) parent.sub()
-				if( parent === this.root().dir() ) {
+				if( parent === root_dir ) {
 					throw new Error( `Absent dependency: ${ dep.relate() }, (${ path })` )
 				}
 				dep = parent
 			}
 
-			this.root().ensure().ensure( dep.path() )
+			root.ensure( dep.path() )
 
 			return dep
 		}

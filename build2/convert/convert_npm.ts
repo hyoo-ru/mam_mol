@@ -2,7 +2,7 @@ namespace $ {
 
 	export class $mol_build2_convert_npm extends $mol_build2_convert {
 
-		static match( file: $mol_file ): boolean {
+		static override match( file: $mol_file ): boolean {
 			if( file.name() !== 'package.json' ) return false
 
 			const parent = file.parent()
@@ -30,7 +30,7 @@ namespace $ {
 				const source = this.root().source( [ this.$.$mol_build2_source_ts, file ] )
 				if( !source ) continue
 
-				const file_members = source.ts_source_deps().npm.members.get( name )
+				const file_members = source.resolved().npm.members.get( name )
 				if( file_members === undefined ) continue
 				if( file_members === null ) return null
 
@@ -74,7 +74,7 @@ namespace $ {
 		}
 
 		@ $mol_mem_key
-		artifacts_for( slice: $mol_build2_package_slice ) {
+		override artifacts_for( slice: $mol_build2_package_slice ) {
 
 			if( !/^web/.test( slice.prefix() ) ) return []
 

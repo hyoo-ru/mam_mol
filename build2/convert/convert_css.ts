@@ -2,12 +2,12 @@ namespace $ {
 
 	export class $mol_build2_convert_css extends $mol_build2_convert {
 
-		static match( file: $mol_file ): boolean {
+		static override match( file: $mol_file ): boolean {
 			return /css?$/.test( file.ext() )
 		}
 
 		@ $mol_mem
-		generated_sources() {
+		override generated_sources() {
 			const source = this.source()
 
 			const name = source.name()

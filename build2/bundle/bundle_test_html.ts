@@ -22,7 +22,7 @@ namespace $ {
 		}
 
 		@ $mol_mem_key
-		pack_artifacts( pack: $mol_build2_package ) {
+		override pack_artifacts( pack: $mol_build2_package ) {
 			const start = Date.now()
 			
 			const source = pack.dir().resolve( 'index.html' )

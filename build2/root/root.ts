@@ -114,8 +114,16 @@ namespace $ {
 
 		pull_timeout_default() { return 120_000 }
 
+		ensure( path: string ) {
+			return this.ensurer().ensure( path )
+		}
+
+		version( path: string ) {
+			return this.ensurer().version( path )
+		}
+
 		@ $mol_mem
-		ensure() {
+		protected ensurer() {
 			return this.$.$mol_build_ensure.make({
 				root: () => this.dir(),
 				interactive: () => this.interactive(),
@@ -148,6 +156,18 @@ namespace $ {
 			const bundle = new Bundle
 			bundle.root = $mol_const( this )
 			return bundle as InstanceType< Bundle >
+		}
+
+		resolve(
+			text: string,
+			callback: ( event: $mol_build2_source_resolver_event )=> void,
+		) {
+			return this.resolver().resolve( text, callback )
+		}
+
+		@ $mol_mem
+		protected resolver() {
+			return new this.$.$mol_build2_source_resolver_regex
 		}
 
 		@ $mol_mem

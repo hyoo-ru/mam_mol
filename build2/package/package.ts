@@ -74,7 +74,7 @@ namespace $ {
 
 		@ $mol_mem
 		ensure() {
-			return this.root().ensure().ensure( this.dir().path() )
+			return this.root().ensure( this.dir().path() )
 		}
 
 	}

@@ -3,7 +3,7 @@ namespace $ {
 	export class $mol_build2_bundle_package_json extends $mol_build2_bundle {
 		
 		@ $mol_mem_key
-		slice_artifacts( slice: $mol_build2_package_slice ) {
+		override slice_artifacts( slice: $mol_build2_package_slice ) {
 			const start = Date.now()
 
 			const pack = slice.pack()
@@ -22,7 +22,7 @@ namespace $ {
 			const name = pkg?.name || pack.dir().relate( root_dir ).replace( /\//g, '_' )
 
 			// Если имя не npm-пакет и не содержит package.json, пытаемся вытащить версию из гита (уже с тегом и хэшем, не нужно инкрементить)
-			let version = pkg ? null : pack.root().ensure().version(pack.dir().path())
+			let version = pkg ? null : pack.root().version(pack.dir().path())
 
 			if (! version) {
 				version = this.$.$mol_semver.from_string(pkg?.version || '0.0.0')

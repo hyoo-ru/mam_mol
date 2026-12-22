@@ -2,12 +2,12 @@ namespace $ {
 
 	export class $mol_build2_convert_ts extends $mol_build2_convert {
 
-		static match( file: $mol_file ): boolean {
+		static override match( file: $mol_file ): boolean {
 			return /tsx?$/.test( file.ext() )
 		}
 
 		@ $mol_mem
-		generated_artifacts() {
+		override generated_artifacts() {
 			return [
 				this.js(),
 				this.map(),

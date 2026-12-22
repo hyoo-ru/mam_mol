@@ -3,7 +3,7 @@ namespace $ {
 	export class $mol_build2_bundle_manifest_json extends $mol_build2_bundle {
 
 		@ $mol_mem_key
-		pack_artifacts( pack: $mol_build2_package ) {
+		override pack_artifacts( pack: $mol_build2_package ) {
 			const start = Date.now()
 
 			const output = pack.output()

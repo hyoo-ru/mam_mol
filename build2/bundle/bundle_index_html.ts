@@ -3,7 +3,7 @@ namespace $ {
 	export class $mol_build2_bundle_index_html extends $mol_build2_bundle {
 
 		@ $mol_mem_key
-		pack_artifacts( pack: $mol_build2_package ) {
+		override pack_artifacts( pack: $mol_build2_package ) {
 			const start = Date.now()
 			
 			const html = pack.dir().resolve( 'index.html' )

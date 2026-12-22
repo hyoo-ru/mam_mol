@@ -2,18 +2,18 @@ namespace $ {
 
 	export class $mol_build2_package_slice_web extends $mol_build2_package_slice {
 
-		filter( file: $mol_file ) {
+		override filter( file: $mol_file ) {
 			if( !super.filter( file ) ) return false
 			if( /\.node\./.test( file.name() ) ) return false
 			return true
 		}
 
-		prefix() {
+		override prefix() {
 			return 'web'
 		}
 
 		@ $mol_mem
-		bundle_classes(): ( typeof $mol_build2_bundle )[] {
+		override bundle_classes(): ( typeof $mol_build2_bundle )[] {
 			return [
 				...super.bundle_classes(),
 				this.$.$mol_build2_bundle_css,
@@ -24,7 +24,7 @@ namespace $ {
 
 	export class $mol_build2_package_slice_web_prod extends $mol_build2_package_slice_web {
 
-		filter( file: $mol_file ) {
+		override filter( file: $mol_file ) {
 			if( !super.filter( file ) ) return false
 			if( /\.(test|dev)\./.test( file.name() ) ) return false
 			return true
@@ -34,15 +34,15 @@ namespace $ {
 
 	export class $mol_build2_package_slice_web_test extends $mol_build2_package_slice_web {
 
-		prefix() {
+		override prefix() {
 			return 'web.test'
 		}
 
-		bundle_classes() {
+		override bundle_classes() {
 			return this.root().bundle_test_classes()
 		}
 		
-		filter( file: $mol_file ) {
+		override filter( file: $mol_file ) {
 			if( !super.filter( file ) ) return false
 			return true
 		}

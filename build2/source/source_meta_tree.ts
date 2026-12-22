@@ -2,12 +2,12 @@ namespace $ {
 
 	export class $mol_build2_source_meta_tree extends $mol_build2_source {
 
-		static match( file: $mol_file ): boolean {
+		static override match( file: $mol_file ): boolean {
 			return /\.meta\.tree$/.test( file.name() )
 		}
 
 		@ $mol_mem
-		deps() {
+		override deps() {
 			const deps = super.deps()
 
 			const tree = this.tree()

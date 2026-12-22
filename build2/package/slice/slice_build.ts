@@ -2,19 +2,19 @@ namespace $ {
 
 	export class $mol_build2_package_slice_build_scan extends $mol_build2_package_slice {
 
-		prefix() {
+		override prefix() {
 			return 'node.build'
 		}
 
-		plugins(): $mol_build2_plugin[] {
+		override plugins(): $mol_build2_plugin[] {
 			return [ ... $mol_build2_root.plugins ]
 		}
 
-		plugin_scopes(): Map< Function, $mol_file[] > {
+		override plugin_scopes(): Map< Function, $mol_file[] > {
 			return new Map< Function, $mol_file[] >()
 		}
 
-		npm_package( name: string ) {
+		override npm_package( name: string ) {
 			return this.npm_dir().resolve( `node_modules/${ name }/package.json` )
 		}
 
@@ -38,7 +38,7 @@ namespace $ {
 
 	export class $mol_build2_package_slice_build extends $mol_build2_package_slice_build_scan {
 
-		filter( file: $mol_file ) {
+		override filter( file: $mol_file ) {
 			if( /\.(web|test|dev)\./.test( file.name() ) ) return false
 			return !this.host().has( this.module( file ).path() )
 		}
@@ -68,17 +68,17 @@ namespace $ {
 			return paths
 		}
 
-		file_deps( file: $mol_file ) {
+		override file_deps( file: $mol_file ) {
 			const deps = super.file_deps( file )
 			if( file.type() !== 'dir' ) return deps
 			return deps.filter( ([ dep ])=> dep !== file.parent() )
 		}
 
-		graph_roots() {
+		override graph_roots() {
 			return this.pack().slice( this.$.$mol_build2_package_slice_build_scan ).build_files()
 		}
 
-		bundle_classes() {
+		override bundle_classes() {
 			return [ this.$.$mol_build2_bundle_js ]
 		}
 

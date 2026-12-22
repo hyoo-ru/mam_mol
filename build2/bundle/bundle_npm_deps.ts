@@ -14,7 +14,7 @@ namespace $ {
 		}
 
 		@ $mol_mem_key
-		pack_artifacts( pack: $mol_build2_package ) {
+		override pack_artifacts( pack: $mol_build2_package ) {
 
 			const dir = pack.dir()
 			if( !dir.resolve( 'index.html' ).exists() ) return []

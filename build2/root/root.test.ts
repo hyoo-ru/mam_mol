@@ -2,12 +2,12 @@ namespace $ {
 
 	class $mol_build2_root_test_hello extends $mol_build2_convert {
 
-		static match( file: $mol_file ) {
+		static override match( file: $mol_file ) {
 			return /\.hello$/.test( file.name() )
 		}
 
 		@ $mol_mem
-		generated_sources() {
+		override generated_sources() {
 			const source = this.source()
 			const script = source.parent().resolve( `-hello/${ source.name() }.ts` )
 			const greeting = JSON.stringify( `Hello, ${ source.text().trim() }` )
@@ -25,7 +25,8 @@ namespace $ {
 			const root = new $mol_build2_root
 			const ensure = new $mol_build_ensure
 			ensure.ensure = ()=> false
-			root.ensure = $mol_const( ensure )
+			const root_any = root as any
+			root_any.ensurer = $mol_const( ensure )
 			const pack = root.pack( root.dir().resolve( 'mol/build2/fixture/plugin' ) )
 			const script = root.bundle( $mol_build2_bundle_js ).artifacts( pack.slice( $mol_build2_package_slice_node_prod ) ).find( file => file.name() === 'node.js' )
 			const context = $node.vm.createContext({ module: {}, require, console, process })

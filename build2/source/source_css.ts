@@ -25,12 +25,12 @@ namespace $ {
 			})
 		})()
 
-		static match( file: $mol_file ): boolean {
+		static override match( file: $mol_file ): boolean {
 			return /\.css?$/.test( file.name() )
 		}
 
 		@ $mol_mem
-		deps() {
+		override deps() {
 			const deps = super.deps()
 			deps.set( this.lookup( 'mol/style/attach' ), 0 )
 

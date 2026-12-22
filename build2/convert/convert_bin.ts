@@ -2,7 +2,7 @@ namespace $ {
 
 	export class $mol_build2_convert_bin extends $mol_build2_convert {
 
-		static match( file: $mol_file ): boolean {
+		static override match( file: $mol_file ): boolean {
 
 			const name = file.name()
 
@@ -24,7 +24,7 @@ namespace $ {
 		}
 		
 		@ $mol_mem
-		generated_artifacts() {
+		override generated_artifacts() {
 			const source = this.source()
 
 			const script = source.parent().resolve( `-bin/${ source.name() }.js` )

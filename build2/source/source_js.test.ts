@@ -133,7 +133,7 @@ namespace $ {
 	})
 
 	function ref_tokens( source: string ) {
-		return [ ... source.matchAll( $mol_build2_source_js.refs ) ].map( token => {
+		return [ ... source.matchAll( $mol_build2_source_resolver_regex.refs ) ].map( token => {
 			if( !token.groups ) return { 0: token[0] }
 			return {
 				0: token[0],
@@ -148,7 +148,7 @@ namespace $ {
 	}
 
 	function remark_tokens( source: string ) {
-		return [ ... source.matchAll( $mol_build2_source_js.remarks ) ].map( token => {
+		return [ ... source.matchAll( $mol_build2_source_resolver_regex.remarks ) ].map( token => {
 			if( !token.groups ) return { 0: token[0] }
 			return {
 				0: token[0],

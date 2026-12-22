@@ -2,7 +2,7 @@ namespace $ {
 
 	export class $mol_build2_server extends $mol_rest_resource {
 
-		_protocols = [ 'mol_build2_reload' ]
+		override _protocols = [ 'mol_build2_reload' ]
 
 		pull_timeout_default() {
 			return 5000
@@ -45,7 +45,7 @@ namespace $ {
 		@ $mol_mem_key
 		protected ensure( path: string ) {
 			$mol_wire_solid()
-			this.builder().ensure().ensure( this.file( path ).path() )
+			this.builder().ensure( this.file( path ).path() )
 		}
 
 		protected ensure_needed( path: string ) {
@@ -60,7 +60,7 @@ namespace $ {
 			return file
 		}
 
-		GET( msg: $mol_rest_message ) {
+		override GET( msg: $mol_rest_message ) {
 			try {
 				const path = msg.uri().pathname
 				
@@ -297,7 +297,7 @@ namespace $ {
 				.replace( /audit\.src = 'web\.audit\.js(?:\?[^']*)?'/g, `audit.src = 'web.audit.js?v=${ audit_version }'` )
 		}
 
-		OPEN( msg: $mol_rest_message ) {
+		override OPEN( msg: $mol_rest_message ) {
 			const protocol = super.OPEN( msg )
 			if( !protocol ) return ''
 
@@ -307,17 +307,17 @@ namespace $ {
 			return protocol
 		}
 
-		CLOSE( msg: $mol_rest_message ) {
+		override CLOSE( msg: $mol_rest_message ) {
 			this.watch().close( msg.port )
 		}
 
-		_auto() {
+		override _auto() {
 			this.slave()._auto()
 			this.repl()._auto()
 			this.watch()._auto()
 		}
 
-		static serve() {
+		static override serve() {
 			const port = Number( this.$.$mol_state_arg.value( 'port' ) || this.$.$mol_env().MAM_BUILD_SERVER_PORT || 9080 )
 			return this.port( port )
 		}

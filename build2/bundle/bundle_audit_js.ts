@@ -8,7 +8,7 @@ namespace $ {
 		}
 
 		@ $mol_mem_key
-		slice_artifacts( slice: $mol_build2_package_slice ) {
+		override slice_artifacts( slice: $mol_build2_package_slice ) {
 			const start = Date.now()
 			
 			const prefix = slice.prefix().replace( /\.test$/, '' )

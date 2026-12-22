@@ -2,12 +2,12 @@ namespace $ {
 
 	export class $mol_build2_demo_plugin_md extends $mol_build2_convert {
 
-		static match( file: $mol_file ) {
+		static override match( file: $mol_file ) {
 			return /\.text\.md$/.test( file.name() )
 		}
 
 		@ $mol_mem
-		generated_sources() {
+		override generated_sources() {
 			const source = this.source()
 			const name = '$' + source.parent().relate( this.root().dir() ).replace( /\//g, '_' ) + '_' + source.name().replace( /\.text\.md$/, '' )
 			const script = source.parent().resolve( `-md/${ source.name() }.ts` )

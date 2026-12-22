@@ -3,7 +3,7 @@ namespace $ {
 	export class $mol_build2_bundle_mjs extends $mol_build2_bundle {
 
 		@ $mol_mem_key
-		slice_artifacts( slice: $mol_build2_package_slice ) {
+		override slice_artifacts( slice: $mol_build2_package_slice ) {
 			const start = Date.now()
 
 			const [ targetJS, targetJSMap ] = this.root().bundle( this.$.$mol_build2_bundle_js ).artifacts( slice )

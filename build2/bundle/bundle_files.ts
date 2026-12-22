@@ -3,7 +3,7 @@ namespace $ {
 	export class $mol_build2_bundle_files extends $mol_build2_bundle {
 
 		@ $mol_mem_key
-		slice_artifacts( slice: $mol_build2_package_slice ) {
+		override slice_artifacts( slice: $mol_build2_package_slice ) {
 
 			const output = slice.pack().output()
 
@@ -39,7 +39,7 @@ namespace $ {
 
 				tree.select( 'deploy' ).kids.forEach( ( deploy: $mol_tree2 ) => {
 					const mod = root_dir.resolve( deploy.text().replace( /^\//, '' ) )
-					this.root().ensure().ensure( mod.parent().path() )
+					this.root().ensure( mod.parent().path() )
 					addFilesRecursive( mod )
 				} )
 				

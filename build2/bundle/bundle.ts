@@ -80,7 +80,7 @@ namespace $ {
 			const content = npm ? text : this.module_link( file, text )
 
 			const self_registering = /\/-npm\//.test( path )
-			if( self_registering || !$mol_build2_source_js.commonjs.test( content ) ) {
+			if( self_registering || !$mol_build2_source_resolver_regex.commonjs.test( content ) ) {
 				concater.add( content, file.relate( output ), map )
 				return
 			}

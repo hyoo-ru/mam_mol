@@ -7,7 +7,8 @@ namespace $ {
 			const ensure = new $mol_build_ensure
 			const ensured = [] as string[]
 			ensure.ensure = path => ( ensured.push( path ), false )
-			root.ensure = $mol_const( ensure )
+			const root_any = root as any
+			root_any.ensurer = $mol_const( ensure )
 
 			const file = root.dir().resolve( 'mol/build2/fixture/branch/branch.ts' )
 			root.source([ $mol_build2_source_ts, file ])!.deps()
