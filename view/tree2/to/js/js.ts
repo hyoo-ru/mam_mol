@@ -205,6 +205,13 @@ namespace $ {
 			'=>': bind => [],
 			
 			'^': ( ref, belt, context )=> {
+				if( ! context.parent && ! context.chain && ! context.spread && ! ref.kids.length ) {
+					return [ ref.struct( '()', [
+						ref.struct( 'super' ),
+						ref.struct( '[]', [ ref.data( name ) ] ),
+						args_of.call( this, prop, false ),
+					] ) ]
+				}
 				if( context.parent ) {
 					const value = ref.kids.length
 						? invoke( ref, field( ref, 'this', name_of.call( this, ref.kids[0] ) ), args_of.call( this, ref.kids[0] ).kids )

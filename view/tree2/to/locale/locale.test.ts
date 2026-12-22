@@ -9,9 +9,9 @@ namespace $ {
 		'Locale extended factories'() {
 			const locales = run(`
 				Foo Object
-					Button +
+					Button ^
 						title @ \\Hello
-						Logo +
+						Logo ^
 							title @ \\Nested
 			`)
 			$mol_assert_equal( locales['Foo_Button_title'], 'Hello' )

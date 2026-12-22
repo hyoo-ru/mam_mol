@@ -65,7 +65,16 @@ namespace $ {
 
 			'': (left, belt, context) => {
 				let right
-				const operator = left.kids[0]
+				let operator = left.kids[0]
+				if( operator?.type === '+' ) this.$mol_fail(err`Use ^ for factory overrides at ${operator.span}`)
+
+				if( /^[A-Za-z]/.test( left.type ) && operator?.type === '^' && operator.kids.length ) {
+					if( operator.kids.some( kid => kid.span.row === operator.span.row ) ) {
+						this.$mol_fail(err`Override properties must be on separate lines at ${operator.span}`)
+					}
+					operator = operator.struct( '+', operator.kids )
+					left = left.clone( [ operator ] )
+				}
 
 				if( operator?.type === '+' ) {
 					if( left.kids.length !== 1 || ! operator.kids.length ) {

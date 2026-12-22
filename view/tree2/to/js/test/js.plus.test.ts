@@ -1,6 +1,36 @@
 namespace $ {
 
 	$mol_test({
+		'Reject a named property after a caret'() {
+			const d = '$'
+			const error = $mol_assert_fail( () => {
+				const tree = $mol_tree2_from_string.call( $$, `
+					${d}child ${d}parent
+						Foo ^ bar
+				` )
+				$mol_view_tree2_class_props.call( $$, tree.kids[0] )
+			}, Error )
+			$mol_assert_equal( error.message.includes( 'Override properties must be on separate lines' ), true )
+		},
+
+		'Caret inherits values and spreads named properties'() {
+			const d = '$'
+			const classes = $mol_view_tree2_to_js_test_run( `
+				${d}parent ${d}mol_object
+					title \\original
+				${d}child ${d}parent
+					title ^
+					defaults *
+						key \\value
+					attr *
+						^ defaults
+						other \\extra
+			` )
+			const child = classes[ d + 'child' ].make({ $: classes })
+			$mol_assert_equal( child.title(), 'original' )
+			$mol_assert_equal( child.attr(), { key: 'value', other: 'extra' } )
+		},
+
 		'Extend factories inside a component'() {
 			const d = '$'
 			const classes = $mol_view_tree2_to_js_test_run( `
@@ -13,8 +43,9 @@ namespace $ {
 				${d}app ${d}mol_object
 					spreads *
 						foo <= Page ${d}page
-							Head +
-								Logo + dom_name \\div
+							Head ^
+								Logo ^
+									dom_name \\div
 			` )
 			const app = classes[ d + 'app' ].make({ $: classes })
 			const page = app.spreads().foo
@@ -36,7 +67,7 @@ namespace $ {
 					Item*? ${d}item
 				${d}app ${d}mol_object
 					Page ${d}page
-						Item*? +
+						Item*? ^
 							title \\changed
 							attr *
 								^
@@ -57,8 +88,8 @@ namespace $ {
 			const d = '$'
 			const tree = $mol_tree2_from_string.call( $$, `
 				${d}child ${d}parent
-					Button*? +
-						Logo +
+					Button*? ^
+						Logo ^
 							title \\Hello
 			` )
 			const types = $mol_tree2_text_to_string.call( $$, $mol_view_tree2_to_dts.call( $$, tree ) )
@@ -71,16 +102,16 @@ namespace $ {
 		'Conflicting extended factories'() {
 			const d = '$'
 			for( const declarations of [
-				'Button \\plain\n\tButton +\n\t\ttitle \\Hello',
-				'Button +\n\t\ttitle \\Hello\n\tButton \\plain',
-				'Button +',
-				'Button +\n\t\ttitle \\one\n\t\ttitle \\two',
+				'Button \\plain\n\tButton ^\n\t\ttitle \\Hello',
+				'Button ^\n\t\ttitle \\Hello\n\tButton \\plain',
+				'Button +\n\t\ttitle \\Hello',
+				'Button ^\n\t\ttitle \\one\n\t\ttitle \\two',
 			] ) {
 				const error = $mol_assert_fail( () => {
 					const tree = $mol_tree2_from_string.call( $$, `${d}child ${d}parent\n\t${declarations}\n` )
 					$mol_view_tree2_class_props.call( $$, tree.kids[0] )
 				}, Error )
-				$mol_assert_equal( /Conflicting declarations|Expected override properties|Duplicate override/.test( error.message ), true )
+				$mol_assert_equal( /Conflicting declarations|Override properties|override properties|Duplicate override|Use \^/.test( error.message ), true )
 			}
 		},
 
@@ -106,7 +137,7 @@ namespace $ {
 					Item*? ${d}button
 				${d}child ${d}parent
 					state*? \\initial
-					Button +
+					Button ^
 						dom_name \\button
 						title \\Hello
 						attr *
@@ -115,11 +146,11 @@ namespace $ {
 						list /
 							^
 							3
-						Logo +
+						Logo ^
 							uri ^
 							title \\Nested
 						value*? <=> state*?
-					Item*? +
+					Item*? ^
 						title \\keyed
 			` )
 			const parent = classes[ d + 'parent' ].make({ $: classes })
