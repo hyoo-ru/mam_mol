@@ -120,7 +120,7 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		node_deps(): string[] {
+		node_deps() {
 
 			const deps = new Set< string >()
 
