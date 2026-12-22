@@ -1,9 +1,9 @@
 namespace $ {
 
-	export type $mol_build2_source_resolver_event =
-		| { path?: undefined, fqn: string, priority: number }
-		| { fqn?: undefined, path: string, priority: number }
-		| { fqn?: undefined, path?: undefined, priority: number }
+	export type $mol_build2_source_resolver_event = {
+		path?: string
+		fqn?: string
+	}
 
 	/** Source file dependencies extractor. */
 	export class $mol_build2_source extends $mol_object {
@@ -21,62 +21,20 @@ namespace $ {
 		}
 
 		deps() {
-			return new Map< $mol_file, number >()
+			return new $mol_build2_source_deps()
 		}
 
 		resolved() {
 			return {
 				deps: new Set< string >(),
 				module: false,
-				file_deps: new Map< $mol_file, number >(),
+				file_deps: new $mol_build2_source_deps(),
 			}
 		}
 
 		priority( line: string ) {
 			const indent = /^([\s\t]*)/.exec( line )!
 			return - indent[ 0 ].replace( /\t/g, '    ' ).length / 4
-		}
-
-		dep_add( deps: Map< $mol_file, number >, dep: $mol_file, priority: number ) {
-			const existed = deps.get( dep ) ?? Number.NEGATIVE_INFINITY
-			if( existed < priority ) deps.set( dep, priority )
-		}
-
-		event_add( deps: Map< $mol_file, number >, event: $mol_build2_source_resolver_event ) {
-			let path = 'node'
-			if( event.fqn !== undefined ) {
-				path = event.fqn === 'npm' ? 'mol/build2/npm' : event.fqn.replace( /[._]/g, '/' )
-			}
-
-			if( event.path !== undefined ) {
-				const dep = this.path_resolve( event.path )
-				if( dep ) this.dep_add( deps, dep, event.priority )
-				if( event.path[ 0 ] !== '.' ) return
-			}
-
-			const dep = this.lookup( path )
-
-			this.dep_add( deps, dep, event.priority )
-		}
-
-		path_resolve( path: string ) {
-			if( $node_internal_check( path ) ) return null
-			if( path[0] !== '.' ) return this.root().dir().resolve( path )
-			return this.path_module( path ) ?? this.file().parent().resolve( path )
-		}
-
-		path_module( path: string ) {
-			const dir = this.file().parent()
-			const variants = [
-				path,
-				path + '.ts',
-				path + '.tsx',
-				path + '.js',
-				path.replace( /\.js$/, '.ts' ),
-				path + '/index.ts',
-				path + '/index.js',
-			]
-			return variants.map( variant => dir.resolve( variant ) ).find( file => file.type() === 'file' ) ?? null
 		}
 
 		lookup( path: string ) {

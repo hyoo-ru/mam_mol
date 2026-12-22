@@ -179,15 +179,22 @@ namespace $ {
 
 		resolve(
 			text: string,
-			callback: ( event: $mol_build2_source_resolver_event )=> void,
-		): { deps: Set< string >, module: boolean } {
+			callback: ( event: $mol_build2_source_resolver_event )=> readonly $mol_file[],
+		): { deps: Set< string >, file_deps: $mol_build2_source_deps, module: boolean } {
 
 			const deps = new Set< string >()
+			const file_deps = new $mol_build2_source_deps()
+
+			const add = ( event: $mol_build2_source_resolver_event, priority: number )=> {
+				for( const dep of callback( event ) ) {
+					file_deps.add_prio( dep, priority )
+				}
+			}
 
 			const module = this.module_of( text )
 
 			if( $mol_build2_source_resolver_regex.commonjs.test( text ) || module ) {
-				callback({ fqn: undefined, path: undefined, priority: 0 })
+				add({}, 0)
 			}
 
 			const scan = ( source_text: string )=> {
@@ -203,7 +210,7 @@ namespace $ {
 							let path = path_found
 							path = path.replace( /(\/[^\/.]+)$/, '$1.js' ).replace( /\/$/, '/index.js' )
 
-							callback({ fqn: undefined, path, priority })
+							add({ path }, priority)
 						}
 
 						const name = token.groups.name
@@ -211,20 +218,18 @@ namespace $ {
 							const parts = name.split( '.' )
 
 							if( parts[ 0 ] !== 'node' && parts[ 0 ] !== 'npm' ) {
-								callback({ fqn: name, path: undefined, priority })
+								add({ fqn: name }, priority)
 							} else {
-								callback({ fqn: parts[ 0 ], path: undefined, priority })
+								add({ fqn: parts[ 0 ] }, priority)
 
 								const pkg = parts[ 1 ]
 								if( pkg ) {
 									deps.add( pkg )
 
 									if( !$node_internal_check( pkg ) && pkg !== 'internal' ) {
-										callback({
-											fqn: undefined,
+										add({
 											path: `node_modules/${ pkg }/package.json`,
-											priority,
-										})
+										}, priority)
 									}
 
 								}
@@ -243,7 +248,7 @@ namespace $ {
 				}
 			}
 
-			return { deps, module }
+			return { deps, file_deps, module }
 		}
 
 	}

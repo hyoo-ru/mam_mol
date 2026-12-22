@@ -160,7 +160,7 @@ namespace $ {
 
 		resolve(
 			text: string,
-			callback: ( event: $mol_build2_source_resolver_event )=> void,
+			callback: ( event: $mol_build2_source_resolver_event )=> readonly $mol_file[],
 		) {
 			return this.resolver().resolve( text, callback )
 		}

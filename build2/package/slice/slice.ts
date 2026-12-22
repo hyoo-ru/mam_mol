@@ -127,7 +127,10 @@ namespace $ {
 			for( const file of this.graph().nodes ) {
 
 				for( const source of this.sources( file ) ) {
-					source.resolved().deps.forEach( dep => deps.add( dep ) )
+					const resolved = source.resolved()
+					for (const dep of resolved.deps) {
+						deps.add(dep)
+					}
 				}
 
 			}
