@@ -1,6 +1,32 @@
 namespace $ {
 
 	$mol_test({
+		'Equal repeated overrides are applied once'($) {
+			const d = '$'
+			const classes = $mol_view_tree2_to_js_test_run( `
+				${d}item ${d}mol_object
+					list / \\first
+				${d}page ${d}mol_object
+					Item ${d}item
+				${d}app ${d}page
+					Item ^
+						list /
+							^
+							\\last
+						list /
+							^
+							\\last
+			` )
+			$mol_assert_equal( classes[ d + 'app' ].make({ $: classes }).Item().list(), [ 'first', 'last' ] )
+		},
+
+		'Multiline super rejects implicit nested overrides'($) {
+			const d = '$'
+			const tree = $mol_tree2_from_string.call( $, `${d}app ${d}page\n\tItem ^\n\t\tButton title \\Hello\n` )
+			const error = $mol_assert_fail( () => $mol_view_tree2_class_props.call( $, tree.kids[0] ), Error )
+			$mol_assert_equal( /Expected override properties at/.test( error.message ), true )
+		},
+
 		'Only capture original methods when used'($) {
 			const d = '$'
 			const source = `
@@ -263,7 +289,7 @@ namespace $ {
 					const tree = $mol_tree2_from_string.call( $, `${d}child ${d}parent\n\t${declarations}\n` )
 					$mol_view_tree2_class_props.call( $, tree.kids[0] )
 				}, Error )
-				$mol_assert_equal( /Conflicting declarations|Override properties|override properties|Duplicate override/.test( error.message ), true )
+				$mol_assert_equal( /Need an equal default values|Conflicting declarations|Override properties|override properties|Need equal override values/.test( error.message ), true )
 			}
 		},
 

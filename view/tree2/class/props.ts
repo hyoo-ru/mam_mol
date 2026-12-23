@@ -39,14 +39,12 @@ namespace $ {
 		}
 
 		const check_override = ( operator: $mol_tree2 ) => {
-			const inline = operator.kids.filter( kid => kid.span.row === operator.span.row )
-			if( ! inline.length ) return
-
-			const value = inline[0].kids[0]
-			const named_value = value && /^[A-Za-z]/.test( value.type ) && value.kids.length > 0
-			if( inline.length === 1 && operator.kids.length === 1 && inline[0].kids.length <= 1 && ! named_value ) return
-
-			this.$mol_fail(err`Expected override properties at ${operator.span}`)
+			for( const kid of operator.kids ) {
+				const value = kid.kids[0]
+				if( kid.kids.length > 1 || value && value.kids.length && /^[A-Za-z]/.test( value.type ) ) {
+					this.$mol_fail(err`Expected override properties at ${operator.span}`)
+				}
+			}
 		}
 
 		const upper = (operator: $mol_tree2, belt: $mol_tree2_belt<Context>, context: Context) => {
@@ -73,19 +71,28 @@ namespace $ {
 
 			'': (left, belt, context) => {
 				let right
-				const operator = left.kids[0]
+				let operator = left.kids[0]
 
-				if( /^[A-Za-z]/.test( left.type ) && operator?.type === '^' && operator.kids.length ) {
+				if( operator?.type === '^' && operator.kids.length && /^[A-Za-z]/.test( left.type )) {
+					if( left.kids.length !== 1 )  this.$mol_fail(err`Expected override properties at ${operator.span}`)
 					check_override( operator )
-					if( left.kids.length !== 1 || ! operator.kids.length ) {
-						this.$mol_fail(err`Expected override properties at ${operator.span}`)
-					}
-					const names = new Set<string>()
+
+					const values = new Map<string, string>()
+					const unique = [] as $mol_tree2[]
 					for( const over of operator.kids ) {
 						const { name } = this.$mol_view_tree2_prop_parts( over )
-						if( names.has( name ) ) this.$mol_fail(err`Duplicate override ${name} at ${over.span}`)
 						if( ! over.kids.length ) this.$mol_fail(err`Expected override value at ${over.span}`)
-						names.add( name )
+						const value = over.kids[0].toString()
+						if( values.has( name ) ) {
+							if( values.get( name ) !== value ) this.$mol_fail(err`Need equal override values for ${name} at ${over.span}`)
+							continue
+						}
+						values.set( name, value )
+						unique.push( over )
+					}
+					if( unique.length !== operator.kids.length ) {
+						operator = operator.clone( unique )
+						left = left.clone([ operator ])
 					}
 					context = {
 						extension: operator,
@@ -103,11 +110,7 @@ namespace $ {
 					for( const member of [ ...context.path ].reverse() ) {
 						source = member.struct( member.type.replace( /\*.*/, '*' ), [ source ] )
 					}
-					add_inner(right.clone([
-						right.struct('=', [
-							source,
-						]),
-					]))
+					add_inner(right.clone([ right.struct('=', [ source ]) ]))
 				} else if (operator?.type === "<=>") {
 					const right = operator.kids[0]
 					if (! right) this.$mol_fail(err`Need a child ${operator.span}`)
