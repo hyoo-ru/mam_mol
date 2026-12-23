@@ -95,7 +95,7 @@ namespace $ {
 		prop: $mol_tree2
 	) {
 		const { klass, members, addons } = acc
-		const { name, key, next } = this.$mol_view_tree2_prop_parts(prop)
+		const { name, next } = this.$mol_view_tree2_prop_parts(prop)
 
 		const memo = ( node: $mol_tree2, host: $mol_tree2, member: $mol_tree2 ) => invoke(
 			node,
@@ -114,38 +114,33 @@ namespace $ {
 			node.struct( '[]', [ node.data( name ) ] ),
 			args_of.call( this, prop, false ),
 		] )
-		const method_body = ( node: $mol_tree2, parts: { next: string }, val: $mol_tree2[], delegate: boolean ) => node.struct( '{;}', [
-			... parts.next && ! delegate ? [
-				node.struct( 'if', [
-					node.struct( '(!==)', [ node.struct( 'next' ), node.struct( 'undefined' ) ] ),
-					node.struct( 'return', [ node.struct( 'next' ) ] ),
-				] ),
-			] : [],
-			... val.slice( 0, -1 ),
-			node.struct( 'return', val.slice( -1 ) ),
-		] )
-
-		const decorate = ()=> {
-			return invoke(
-				prop,
-				prop.struct( key ? '$mol_mem_key' : '$mol_mem' ),
-				[
-					prop.struct( '()', [
-						klass.struct( '$' ),
-						prop.struct( '[]', [
-							klass.data( klass.type ),
-						] ),
-						prop.struct( '[]', [
-							prop.data( 'prototype' ),
-						] ),
-					] ),
-					prop.data( name ),
-				],
-			)
+		const is_delegate = ( node: $mol_tree2 ) => {
+			const type = node.kids[0]?.type
+			return type === '<=>' || type === '='
 		}
+		const body_of = ( node: $mol_tree2, parts: { next: string }, val: $mol_tree2[], delegate: boolean, arrow = false ) => {
+			if( arrow && val.length === 1 && ( ! parts.next || delegate ) ) {
+				return val[0].type === '{,}' ? node.struct( '()', val ) : val[0]
+			}
+			return node.struct( '{;}', [
+				... parts.next && ! delegate ? [
+					node.struct( 'if', [
+						node.struct( '(!==)', [ node.struct( 'next' ), node.struct( 'undefined' ) ] ),
+						node.struct( 'return', [ node.struct( 'next' ) ] ),
+					] ),
+				] : [],
+				... val.slice( 0, -1 ),
+				node.struct( 'return', val.slice( -1 ) ),
+			] )
+		}
+
+		const decorate = () => memo( prop, prop.struct( '()', [
+			klass.struct( '$' ),
+			prop.struct( '[]', [ klass.data( klass.type ) ] ),
+			prop.struct( '[]', [ prop.data( 'prototype' ) ] ),
+		] ), prop )
 		const op = prop.kids[0]
-		const is_delegate = op?.type === '<=>' || op?.type === '='
-		if( ! is_delegate && next || op?.type === '^' && op.kids.length && ! next ) addons.push( decorate() )
+		if( ! is_delegate( prop ) && ( next || op?.type === '^' && op.kids.length ) ) addons.push( decorate() )
 
 		const override = ( over: $mol_tree2, obj: string, belt: $mol_tree2_belt<Context>, chain: string[] ) => {
 			const over_name = name_of.call( this, over )
@@ -159,17 +154,12 @@ namespace $ {
 			if( parent.used ) body.push( over.struct( 'const', [ over.struct( over_name ), field( over, obj, over_name ) ] ) )
 			const parts = this.$mol_view_tree2_prop_parts( over )
 			const operator = over.kids[0]?.type
-			const delegate = operator === '<=>' || operator === '='
-			const arrow_body = over_val.length === 1 && ( ! parts.next || delegate )
-				? over_val[0].type === '{,}'
-					? over.struct( '()', over_val )
-					: over_val[0]
-				: method_body( over, parts, over_val, delegate )
+			const delegate = is_delegate( over )
 			body.push( over.struct( '=', [
 				field( over, obj, over_name ),
 				over.struct( '=>', [
 					params_of.call( this, over ),
-					arrow_body,
+					body_of( over, parts, over_val, delegate, true ),
 				] ),
 			] ) )
 			if( ! delegate && ( parts.next || operator === '^' && over.kids[0].kids.length ) ) {
@@ -368,7 +358,7 @@ namespace $ {
 			prop.struct( '.', [
 				prop.data( name ),
 				params_of.call(this, prop ),
-				method_body( prop, { next }, val, is_delegate ),
+				body_of( prop, { next }, val, is_delegate( prop ) ),
 			] )
 		)
 
