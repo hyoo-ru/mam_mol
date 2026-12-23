@@ -207,10 +207,10 @@ namespace $ {
 		// перечитывать папку, если добавились/удалились файлы в ней (возможен промах, если файл только изменился)
 		// reset = null - явно апаем версию, это скорее всего сброс от вотчера в результате rename или change
 		@ $mol_mem
-		version(reset?: null): string {
+		version(reset?: null): number | bigint {
 			const prev = $mol_wire_probe(() => this.version())
 			const stat = this.stat(reset)
-			const next = stat?.modified ? this.version_make(stat.modified) : ''
+			const next = stat?.modified ?? 0
 
 			// mkdir -p a/b, watcher на a
 			// t1 = b.mtime
@@ -231,11 +231,7 @@ namespace $ {
 			// сломаются вычисления, зависящие от version, типа sub
 			// т.к. версия может смениться на прежнюю old -> new -> old
 
-			return this.version_make()
-		}
-
-		protected version_make(time: number | bigint = Date.now()) {
-			return time.toString( 36 ).toUpperCase()
+			return Date.now()
 		}
 
 		reset() {
