@@ -39,7 +39,9 @@ namespace $.$$ {
 			
 			const rect = this.view_rect()
 			if( next ) return next
-			
+
+			if( rect?.width ) this.item_heights_measure( rect.width )
+
 			let [ min , max ] = $mol_mem_cached( ()=> this.view_window() ) ?? this._view_window_last
 			
 			const shift = this.view_window_shift()
@@ -120,9 +122,41 @@ namespace $.$$ {
 			return [ min2, max2 ]
 		}
 		
+		_item_heights = new Map< string, number >()
+		_item_heights_width = 0
+
+		item_heights_measure( width: number ) {
+
+			if( width !== this._item_heights_width ) {
+				this._item_heights = new Map
+				this._item_heights_width = width
+			}
+
+			const kids = this.sub()
+			const [ min, max ] = this._view_window_last
+
+			for( let i = min; i < max; ++ i ) {
+
+				const kid = kids[ i ]
+				const id = kid?.[ Symbol.toStringTag ]
+				if( !id ) continue
+
+				const node = $mol_mem_cached( ()=> kid.dom_node() )
+				if( !node?.isConnected ) continue
+
+				const height = node.getBoundingClientRect().height
+				if( height ) this._item_heights.set( id, height )
+
+			}
+
+		}
+
 		item_height_min( index: number ) {
 			try {
-				return this.sub()[ index ]?.minimal_height() ?? 0
+				const kid = this.sub()[ index ]
+				if( !kid ) return 0
+				const id = kid[ Symbol.toStringTag ]
+				return ( id && this._item_heights.get( id ) ) || kid.minimal_height()
 			} catch( error: any ) {
 				$mol_fail_log( error )
 				return 0
