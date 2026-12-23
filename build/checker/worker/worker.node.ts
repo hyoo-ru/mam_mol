@@ -83,24 +83,24 @@ namespace $ {
 				if (checked.has(path)) continue
 				checked.add(path)
 
-				const sourceFile = builder.getSourceFile(path)
-				if (! sourceFile) continue
+				const source_file = builder.getSourceFile(path)
+				if (! source_file) continue
 
 				delete this.errors[path]
-				for (const diagnostic of program.getSemanticDiagnostics(sourceFile)) {
+				for (const diagnostic of program.getSemanticDiagnostics(source_file)) {
 					this.diagnostic_add(diagnostic)
 				}
 
 				if (! old_program) continue
 
-				const old_sourceFile = old_program.getSourceFile(path)
-				const old_text = old_sourceFile ? this.declaration_text(old_program, old_sourceFile) : ''
-				const new_text = this.declaration_text(program, sourceFile)
+				const old_source_file = old_program.getSourceFile(path)
+				const old_text = old_source_file ? this.declaration_text(old_program, old_source_file) : ''
+				const new_text = this.declaration_text(program, source_file)
 				if (old_text === new_text) continue
 
-				const names = this.export_names(sourceFile)
-				if (old_sourceFile) {
-					for (const name of this.export_names(old_sourceFile)) names.add(name)
+				const names = this.export_names(source_file)
+				if (old_source_file) {
+					for (const name of this.export_names(old_source_file)) names.add(name)
 				}
 				for (const dependent of this.dependents(builder, names, checked)) {
 					queue.push(dependent)
@@ -112,18 +112,18 @@ namespace $ {
 
 		protected declaration_text(
 			program: ReturnType<typeof $node.typescript.createProgram>,
-			sourceFile: ReturnType<typeof $node.typescript.createSourceFile>,
+			source_file: ReturnType<typeof $node.typescript.createSourceFile>,
 		) {
-			if (sourceFile.isDeclarationFile) return sourceFile.text
+			if (source_file.isDeclarationFile) return source_file.text
 
 			let text = ''
-			program.emit(sourceFile, (fileName, data) => {
-				if (fileName.endsWith('.d.ts')) text = data
+			program.emit(source_file, (file_name, data) => {
+				if (file_name.endsWith('.d.ts')) text = data
 			}, undefined, true)
 			return text
 		}
 
-		protected export_names(sourceFile: ReturnType<typeof $node.typescript.createSourceFile>) {
+		protected export_names(source_file: ReturnType<typeof $node.typescript.createSourceFile>) {
 			const ts = this.ts()
 			const names = new Set<string>()
 
@@ -151,7 +151,7 @@ namespace $ {
 				ts.forEachChild(node, visit)
 			}
 
-			ts.forEachChild(sourceFile, visit)
+			ts.forEachChild(source_file, visit)
 			return names
 		}
 
@@ -163,12 +163,20 @@ namespace $ {
 			const result = [] as string[]
 			if (! names.size) return result
 
+			// Зависимость — вхождение name как отдельного $...-идентификатора.
+			// Контекст не важен: код, комментарий или строка — всё считается.
+			// '$mol_a' матчится в '// $mol_a.extend($mol_b)' и '"$mol_a"', но не в '$mol_abc'.
+			const patterns = [ ... names ].map( name => new RegExp(
+				`(?:^|[^\\w$])${ name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }(?![\\w$])`
+			) )
+
 			for (const path of this.roots) {
 				if (checked.has(path)) continue
-				const sourceFile = builder.getSourceFile(path)
-				if (! sourceFile) continue
-				for (const name of names) {
-					if (this.identifier_used(sourceFile.text, name)) {
+				const source_file = builder.getSourceFile(path)
+				if (! source_file) continue
+
+				for (const pattern of patterns) {
+					if (pattern.test(source_file.text)) {
 						result.push(path)
 						break
 					}
@@ -176,24 +184,6 @@ namespace $ {
 			}
 
 			return result
-		}
-
-		protected identifier_used(text: string, name: string) {
-			let index = text.indexOf(name)
-			while (index >= 0) {
-				const before = index ? text.charCodeAt(index - 1) : 0
-				const after = index + name.length < text.length ? text.charCodeAt(index + name.length) : 0
-				if (! this.identifier_char(before) && ! this.identifier_char(after)) return true
-				index = text.indexOf(name, index + 1)
-			}
-			return false
-		}
-
-		protected identifier_char(code: number) {
-			return code === 36 || code === 95
-				|| code >= 48 && code <= 57
-				|| code >= 65 && code <= 90
-				|| code >= 97 && code <= 122
 		}
 
 		protected diagnostic_add(
