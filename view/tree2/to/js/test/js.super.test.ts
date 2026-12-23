@@ -1,7 +1,7 @@
 namespace $ {
 
 	$mol_test({
-		'Only capture original methods when used'() {
+		'Only capture original methods when used'($) {
 			const d = '$'
 			const source = `
 				${d}item ${d}mol_object
@@ -16,8 +16,8 @@ namespace $ {
 							^
 							\\last
 			`
-			const tree = $mol_tree2_from_string.call( $$, source )
-			const js = $mol_tree2_text_to_string_mapped_js.call( $$, $mol_tree2_js_to_text.call( $$, $mol_view_tree2_to_js.call( $$, tree ) ) )
+			const tree = $mol_tree2_from_string.call( $, source )
+			const js = $mol_tree2_text_to_string_mapped_js.call( $, $mol_tree2_js_to_text.call( $, $mol_view_tree2_to_js.call( $, tree ) ) )
 			$mol_assert_equal( /const title\s*=/.test( js ), false )
 			$mol_assert_equal( /const list\s*=/.test( js ), true )
 			const classes = $mol_view_tree2_to_js_test_run( source )
@@ -26,7 +26,7 @@ namespace $ {
 			$mol_assert_equal( item.list(), [ 'first', 'last' ] )
 		},
 
-		'Locale keys match generated methods'() {
+		'Locale keys match generated methods'($) {
 			const d = '$'
 			const source = `
 				${d}logo ${d}mol_object
@@ -52,7 +52,7 @@ namespace $ {
 						nested *
 							label @ \\Deep
 			`
-			const locales = $mol_view_tree2_to_locale.call( $$, $mol_tree2_from_string.call( $$, source ) )
+			const locales = $mol_view_tree2_to_locale.call( $, $mol_tree2_from_string.call( $, source ) )
 			const classes = $mol_view_tree2_to_js_test_run( source )
 			const keys = [] as string[]
 			Object.assign( classes, { $mol_locale: { text: ( key: string ) => { keys.push( key ); return key } } } )
@@ -67,7 +67,7 @@ namespace $ {
 			$mol_assert_equal( Object.values( locales ).sort(), [ 'Root', 'Writable', 'Indexed', 'Nested', 'Keyed', 'Dictionary', 'Deep' ].sort() )
 		},
 
-		'Inline super property'() {
+		'Inline super property'($) {
 			const d = '$'
 			const classes = $mol_view_tree2_to_js_test_run( `
 				${d}logo ${d}mol_object
@@ -81,14 +81,14 @@ namespace $ {
 			$mol_assert_equal( app.Logo().dom_name(), 'div' )
 		},
 
-		'Inline super rejects a property without a value'() {
+		'Inline super rejects a property without a value'($) {
 			const d = '$'
-			const tree = $mol_tree2_from_string.call( $$, `${d}child ${d}parent\n\tFoo ^ bar\n` )
-			const error = $mol_assert_fail( () => $mol_view_tree2_class_props.call( $$, tree.kids[0] ), Error )
+			const tree = $mol_tree2_from_string.call( $, `${d}child ${d}parent\n\tFoo ^ bar\n` )
+			const error = $mol_assert_fail( () => $mol_view_tree2_class_props.call( $, tree.kids[0] ), Error )
 			$mol_assert_equal( /Expected override value/.test( error.message ), true )
 		},
 
-		'Alias through nested super properties'() {
+		'Alias through nested super properties'($) {
 			const d = '$'
 			const classes = $mol_view_tree2_to_js_test_run( `
 				${d}logo ${d}mol_object
@@ -108,7 +108,7 @@ namespace $ {
 			$mol_assert_equal( Object.hasOwn( classes[ d + 'app' ].prototype, 'Head' ), false )
 		},
 
-		'Aliases at different depths share inherited factories'() {
+		'Aliases at different depths share inherited factories'($) {
 			const d = '$'
 			const classes = $mol_view_tree2_to_js_test_run( `
 				${d}logo ${d}mol_object
@@ -133,7 +133,7 @@ namespace $ {
 			$mol_assert_equal( Object.hasOwn( classes[ d + 'app' ].prototype, 'Head' ), false )
 		},
 
-		'Aliases follow overridden nested factories'() {
+		'Aliases follow overridden nested factories'($) {
 			const d = '$'
 			const classes = $mol_view_tree2_to_js_test_run( `
 				${d}logo ${d}mol_object
@@ -156,18 +156,18 @@ namespace $ {
 			$mol_assert_equal( app.Head().Logo(), app.Head().Logo() )
 		},
 
-		'Reject a named property after a caret'() {
+		'Reject a named property after a caret'($) {
 			const d = '$'
 			for( const declaration of [ 'Foo ^ bar', 'Foo ^ Button title \\Override' ] ) {
 				const error = $mol_assert_fail( () => {
-					const tree = $mol_tree2_from_string.call( $$, `${d}child ${d}parent\n\t${declaration}\n` )
-					$mol_view_tree2_class_props.call( $$, tree.kids[0] )
+					const tree = $mol_tree2_from_string.call( $, `${d}child ${d}parent\n\t${declaration}\n` )
+					$mol_view_tree2_class_props.call( $, tree.kids[0] )
 				}, Error )
 				$mol_assert_equal( /Expected override value|Expected override properties/.test( error.message ), true )
 			}
 		},
 
-		'Caret inherits values and spreads named properties'() {
+		'Caret inherits values and spreads named properties'($) {
 			const d = '$'
 			const classes = $mol_view_tree2_to_js_test_run( `
 				${d}parent ${d}mol_object
@@ -185,7 +185,7 @@ namespace $ {
 			$mol_assert_equal( child.attr(), { key: 'value', other: 'extra' } )
 		},
 
-		'Extend factories inside a component'() {
+		'Extend factories inside a component'($) {
 			const d = '$'
 			const classes = $mol_view_tree2_to_js_test_run( `
 				${d}logo ${d}mol_object
@@ -209,7 +209,7 @@ namespace $ {
 			$mol_assert_equal( classes[ d + 'logo' ].make({ $: classes }).dom_name(), 'span' )
 		},
 
-		'Extend keyed factories inside a component'() {
+		'Extend keyed factories inside a component'($) {
 			const d = '$'
 			const classes = $mol_view_tree2_to_js_test_run( `
 				${d}item ${d}mol_object
@@ -237,22 +237,22 @@ namespace $ {
 			$mol_assert_equal( page.Item('a'), replacement )
 		},
 
-		'Types of extended factories'() {
+		'Types of extended factories'($) {
 			const d = '$'
-			const tree = $mol_tree2_from_string.call( $$, `
+			const tree = $mol_tree2_from_string.call( $, `
 				${d}child ${d}parent
 					Button*? ^
 						Logo ^
 							title \\Hello
 			` )
-			const types = $mol_tree2_text_to_string.call( $$, $mol_view_tree2_to_dts.call( $$, tree ) )
+			const types = $mol_tree2_text_to_string.call( $, $mol_view_tree2_to_dts.call( $, tree ) )
 
 			$mol_assert_equal( types.includes( "ReturnType< " + d + "parent['Button'] >" ), true )
 			$mol_assert_equal( types.includes( "ReturnType< ReturnType< " + d + "parent['Button'] >['Logo'] >" ), true )
 			$mol_assert_equal( types.includes( 'next?: ReturnType<' ), true )
 		},
 
-		'Conflicting extended factories'() {
+		'Conflicting extended factories'($) {
 			const d = '$'
 			for( const declarations of [
 				'Button \\plain\n\tButton ^\n\t\ttitle \\Hello',
@@ -260,14 +260,14 @@ namespace $ {
 				'Button ^\n\t\ttitle \\one\n\t\ttitle \\two',
 			] ) {
 				const error = $mol_assert_fail( () => {
-					const tree = $mol_tree2_from_string.call( $$, `${d}child ${d}parent\n\t${declarations}\n` )
-					$mol_view_tree2_class_props.call( $$, tree.kids[0] )
+					const tree = $mol_tree2_from_string.call( $, `${d}child ${d}parent\n\t${declarations}\n` )
+					$mol_view_tree2_class_props.call( $, tree.kids[0] )
 				}, Error )
 				$mol_assert_equal( /Conflicting declarations|Override properties|override properties|Duplicate override/.test( error.message ), true )
 			}
 		},
 
-		'Extend inherited factories'() {
+		'Extend inherited factories'($) {
 			const d = '$'
 			const classes = $mol_view_tree2_to_js_test_run( `
 				${d}logo ${d}mol_object
