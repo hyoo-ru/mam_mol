@@ -161,11 +161,16 @@ namespace $ {
 			const parts = this.$mol_view_tree2_prop_parts( over )
 			const operator = over.kids[0]?.type
 			const delegate = operator === '<=>' || operator === '='
+			const arrow_body = over_val.length === 1 && ( ! parts.next || delegate )
+				? over_val[0].type === '{,}'
+					? over.struct( '()', over_val )
+					: over_val[0]
+				: method_body( over, parts, over_val, delegate )
 			body.push( over.struct( '=', [
 				field( over, obj, over_name ),
 				over.struct( '=>', [
 					params_of.call( this, over ),
-					method_body( over, parts, over_val, delegate ),
+					arrow_body,
 				] ),
 			] ) )
 			if( ! delegate && ( parts.next || operator === '^' && over.kids[0].kids.length ) ) {
