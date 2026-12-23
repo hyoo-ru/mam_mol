@@ -119,26 +119,6 @@ namespace $ {
 			const classes = $mol_view_tree2_to_js_test_run( `
 				${d}logo ${d}mol_object
 					title \\logo
-				${d}head ${d}mol_object
-					Logo ${d}logo
-				${d}page ${d}mol_object
-					Head ${d}head
-				${d}app ${d}page
-					Head ^
-						Logo ^
-							title => title
-			` )
-			const app = classes[ d + 'app' ].make({ $: classes })
-			$mol_assert_equal( app.title(), 'logo' )
-			$mol_assert_equal( app.title(), app.Head().Logo().title() )
-			$mol_assert_equal( Object.hasOwn( classes[ d + 'app' ].prototype, 'Head' ), false )
-		},
-
-		'Aliases at different depths share inherited factories'($) {
-			const d = '$'
-			const classes = $mol_view_tree2_to_js_test_run( `
-				${d}logo ${d}mol_object
-					title \\logo
 					uri \\original
 				${d}head ${d}mol_object
 					title \\head
@@ -149,12 +129,13 @@ namespace $ {
 					Head ^
 						title => head_title
 						Logo ^
-							title => logo_title
+							title => title
 							uri => logo_uri
 			` )
 			const app = classes[ d + 'app' ].make({ $: classes })
+			$mol_assert_equal( app.title(), 'logo' )
+			$mol_assert_equal( app.title(), app.Head().Logo().title() )
 			$mol_assert_equal( app.head_title(), app.Head().title() )
-			$mol_assert_equal( app.logo_title(), app.Head().Logo().title() )
 			$mol_assert_equal( app.logo_uri(), app.Head().Logo().uri() )
 			$mol_assert_equal( Object.hasOwn( classes[ d + 'app' ].prototype, 'Head' ), false )
 		},

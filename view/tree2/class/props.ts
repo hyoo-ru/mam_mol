@@ -38,15 +38,6 @@ namespace $ {
 			props_inner[name] = prop
 		}
 
-		const check_override = ( operator: $mol_tree2 ) => {
-			for( const kid of operator.kids ) {
-				const value = kid.kids[0]
-				if( kid.kids.length > 1 || value && value.kids.length && /^[A-Za-z]/.test( value.type ) ) {
-					this.$mol_fail(err`Expected override properties at ${operator.span}`)
-				}
-			}
-		}
-
 		const upper = (operator: $mol_tree2, belt: $mol_tree2_belt<Context>, context: Context) => {
 			const prop = this.$mol_view_tree2_child( operator )
 			const defs = prop.hack( belt, { path: [ prop ] } )
@@ -75,16 +66,20 @@ namespace $ {
 
 				if( operator?.type === '^' && operator.kids.length && /^[A-Za-z]/.test( left.type )) {
 					if( left.kids.length !== 1 )  this.$mol_fail(err`Expected override properties at ${operator.span}`)
-					check_override( operator )
 
 					const values = new Map<string, string>()
 					const unique = [] as $mol_tree2[]
 					for( const over of operator.kids ) {
+						const value_node = over.kids[0]
+						if( over.kids.length > 1 || value_node && value_node.kids.length && /^[A-Za-z]/.test( value_node.type ) ) {
+							this.$mol_fail(err`Expected override properties at ${operator.span}`)
+						}
 						const { name } = this.$mol_view_tree2_prop_parts( over )
-						if( ! over.kids.length ) this.$mol_fail(err`Expected override value at ${over.span}`)
-						const value = over.kids[0].toString()
-						if( values.has( name ) ) {
-							if( values.get( name ) !== value ) this.$mol_fail(err`Need equal override values for ${name} at ${over.span}`)
+						if( ! value_node ) this.$mol_fail(err`Expected override value at ${over.span}`)
+						const value = value_node.toString()
+						const prev = values.get( name )
+						if( prev !== undefined ) {
+							if( prev !== value ) this.$mol_fail(err`Need equal override values for ${name} at ${over.span}`)
 							continue
 						}
 						values.set( name, value )

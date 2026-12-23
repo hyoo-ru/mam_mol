@@ -145,8 +145,7 @@ namespace $ {
 		}
 		const op = prop.kids[0]
 		const is_delegate = op?.type === '<=>' || op?.type === '='
-		if( ! is_delegate && next ) addons.push( decorate() )
-		if( op?.type === '^' && op.kids.length && ! next ) addons.push( decorate() )
+		if( ! is_delegate && next || op?.type === '^' && op.kids.length && ! next ) addons.push( decorate() )
 
 		const override = ( over: $mol_tree2, obj: string, belt: $mol_tree2_belt<Context>, chain: string[] ) => {
 			const over_name = name_of.call( this, over )
