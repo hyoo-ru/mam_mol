@@ -134,7 +134,8 @@ namespace $ {
 		get normal() {
 			if( this._normal ) return this._normal
 			
-			const moment = new $mol_time_moment( this.native ).toOffset( this.offset )
+			const native = new $mol_time_moment( this.native )
+			const moment = this.offset === undefined ? native : native.toOffset( this.offset )
 			
 			return this._normal = new $mol_time_moment({
 				year : this.year === undefined ? undefined : moment.year ,
