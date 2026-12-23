@@ -63,11 +63,14 @@ namespace $ {
 
 		protected errors = {} as Record<string, string[]>
 		recheck(changed: readonly string[]) {
-			delete this.errors['']
+			const errors = this.errors
+			delete errors['']
+
+			// Старая программа нужна, чтобы получить .d.ts файла до изменения.
 			const old_program = this.builder?.getProgram()
 
 			for (const path of changed) {
-				delete this.errors[path]
+				delete errors[path]
 				this.roots.add(path)
 				this.file_cache[path] = null
 			}
@@ -86,28 +89,45 @@ namespace $ {
 				const source_file = builder.getSourceFile(path)
 				if (! source_file) continue
 
-				delete this.errors[path]
+				delete errors[path]
+
 				for (const diagnostic of program.getSemanticDiagnostics(source_file)) {
-					this.diagnostic_add(diagnostic)
+					if (! diagnostic.file) {
+						errors[''] ??= []
+						errors[''].push(this.diagnostic_text(diagnostic))
+						continue
+					}
+
+					const error = this.ts().formatDiagnostic(diagnostic, this.format_host())
+					const name = diagnostic.file.fileName
+					if (!errors[name]) errors[name] = []
+					errors[name].push(error)
 				}
 
 				if (! old_program) continue
 
+				// Сравниваем старый и новый .d.ts: если публичный API файла не изменился,
+				// то из-за него ошибки в других файлах появиться не могли — зависимых не проверяем.
 				const old_source_file = old_program.getSourceFile(path)
 				const old_text = old_source_file ? this.declaration_text(old_program, old_source_file) : ''
 				const new_text = this.declaration_text(program, source_file)
 				if (old_text === new_text) continue
 
+				// .d.ts изменился — ищем файлы, использующие его экспорты.
+				// Старые имена тоже берём, если экспорт переименовали или удалили.
 				const names = this.export_names(source_file)
 				if (old_source_file) {
 					for (const name of this.export_names(old_source_file)) names.add(name)
 				}
+
+				// Проверяем зависимые рекурсивно: если у них тоже изменится .d.ts,
+				// их зависимые попадут в очередь на следующей итерации.
 				for (const dependent of this.dependents(builder, names, checked)) {
 					queue.push(dependent)
 				}
 			}
 
-			return { errors: this.errors }
+			return { errors }
 		}
 
 		protected declaration_text(
@@ -186,35 +206,21 @@ namespace $ {
 			return result
 		}
 
-		protected diagnostic_add(
-			diagnostic: Parameters<typeof $node.typescript.formatDiagnostic>[0]
-		) {
-			const errors = this.errors
-
-			if (! diagnostic.file) {
-				errors[''] ??= []
-				errors[''].push(this.diagnostic_text(diagnostic))
-				return
-			}
-
-			const root = this.root()
-			const error = this.ts().formatDiagnostic(diagnostic, {
-				getCurrentDirectory: () => root,
-				getCanonicalFileName: (path: string) => path.toLowerCase(),
-				getNewLine: () => '\n',
-			})
-			const name = diagnostic.file.fileName
-			if (!errors[name]) errors[name] = []
-			errors[name].push(error)
-		}
-
 		protected diagnostic_text(diagnostic: Parameters<typeof $node.typescript.formatDiagnostic>[0]) {
 			return this.ts().flattenDiagnosticMessageText(diagnostic.messageText, '\n')
 		}
 
+		protected format_host(): Parameters<typeof $node.typescript.formatDiagnostic>[1] {
+			const root = this.root()
+			return {
+				getCurrentDirectory: () => root,
+				getCanonicalFileName: (file_name: string) => file_name.toLowerCase(),
+				getNewLine: () => '\n',
+			}
+		}
+
 		protected make_builder() {
 			const ts = this.ts()
-			const root = this.root()
 			const file_cache = this.file_cache
 
 			return this.builder = ts.createSemanticDiagnosticsBuilderProgram(
@@ -240,10 +246,8 @@ namespace $ {
 						return ts.getDefaultLibFilePath(options)
 					},
 					writeFile() {},
-					getCurrentDirectory() { return root },
-					getCanonicalFileName(fileName) { return fileName.toLowerCase() },
+					...this.format_host(),
 					useCaseSensitiveFileNames() { return false },
-					getNewLine() { return '\n' },
 				},
 				this.builder,
 			)
@@ -255,7 +259,6 @@ namespace $ {
 			const compilerOptions = is_module
 				? { ...opts, module: ts.ModuleKind.CommonJS, noEmitHelpers: false }
 				: opts
-			const root = this.root()
 
 			const result = {} as Record<string, $mol_build_checker_transpile_item>
 
@@ -266,11 +269,9 @@ namespace $ {
 
 				const map = JSON.parse(res.sourceMapText!) as $mol_sourcemap_raw
 				const text = this.$.$mol_sourcemap_strip(res.outputText)
-				const message = !res.diagnostics?.length ? undefined : ts.formatDiagnostic(res.diagnostics[0], {
-					getCurrentDirectory: () => root,
-					getCanonicalFileName: (path: string) => path.toLowerCase(),
-					getNewLine: () => '\n',
-				})
+				const message = !res.diagnostics?.length
+					? undefined
+					: ts.formatDiagnostic(res.diagnostics[0], this.format_host())
 
 				result[name] = message ? { error: { message } } : { map, text }
 			}
