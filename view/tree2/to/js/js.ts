@@ -197,7 +197,7 @@ namespace $ {
 		}
 		
 		const val = prop.hack<Context>({
-
+			
 			'@': ( locale, belt, context )=> {
 				const chain = context.chain?.join('_')
 

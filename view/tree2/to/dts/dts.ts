@@ -143,7 +143,7 @@ namespace $ {
 				... props.map( prop => {
 					
 					const val = prop.hack({
-
+						
 						'null': val => {
 							const kid = val.kids[0]
 

@@ -32,15 +32,8 @@ namespace $ {
 		const add_inner = ( prop: $mol_tree2 ) => {
 			const { name } = this.$mol_view_tree2_prop_parts(prop)
 			const prev = props_inner[name]
-			if( prev ) {
-				const override = [ prev, prop ].some( item => item.kids[0]?.type === '^' && item.kids[0].kids.length > 0 )
-				const equal = override
-					? prev.toString() === prop.toString()
-					: prev.kids[0]?.toString() === prop.kids[0]?.toString()
-				if( ! equal ) this.$mol_fail( override
-					? err`Conflicting declarations at ${prev.span} vs ${prop.span}`
-					: err`Need an equal default values at ${prev.span} vs ${prop.span}`
-				)
+			if (prev && prev.kids[0]?.toString() !== prop.kids[0]?.toString()) {
+				this.$mol_fail(err`Need an equal default values at ${prev.span} vs ${prop.span}`)
 			}
 			props_inner[name] = prop
 		}
