@@ -4,10 +4,7 @@ namespace $ {
 
 	export function $mol_build2_start() {
 
-		if( !$mol_rpc_worker.is_main() ) {
-			new $mol_wire_atom( '$mol_build2_start_checker', ()=> $.$mol_one.$mol_build_checker.start() ).fresh()
-			return
-		}
+		if ( $.$mol_one.$mol_build_checker_worker.started('$mol_build2_start_checker') ) return
 
 		try {
 

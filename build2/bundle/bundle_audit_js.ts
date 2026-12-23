@@ -1,12 +1,6 @@
 namespace $ {
 
 	export class $mol_build2_bundle_audit_js extends $mol_build2_bundle {
-
-		@ $mol_mem
-		protected recheck_count(next?: null): number {
-			return ($mol_wire_probe(() => this.recheck_count()) ?? -1) + 1
-		}
-
 		@ $mol_mem_key
 		override slice_artifacts( slice: $mol_build2_package_slice ) {
 			const start = Date.now()
@@ -16,21 +10,20 @@ namespace $ {
 			const output = slice.pack().output()
 			const target = output.resolve( `${prefix}.audit.js` )
 
-			const paths = this.ts_paths( slice )
+			const checker_slice = this.ts_paths( slice )
 
-			const changes = this.checker( slice )?.recheck( this.recheck_count() )
-			if( changes ) this.checker_changes_apply( changes )
+			const changes = checker_slice.state()
 			
-			for( const path of paths ) {
+			for( const src of checker_slice.sources() ) {
+				const path = src.path()
 				if( /\.d\.ts/.test( path ) ) continue
 				const file = this.$.$mol_file.absolute( path )
+
 				this.root().convert([ this.$.$mol_build2_convert_ts, file ])?.transpile_out()
 			}
 
-			const errors = ( changes?.errors ?? [] )
-				.filter( ([ path ])=> !/\.d\.ts$/.test( path ) )
-				.map( ([ , error ])=> new Error( error ) )
-			
+			const errors = Object.values(changes?.errors ?? {}).flatMap(error_message => error_message.map(m => new Error( m ))) ?? []
+
 			this.log( target, Date.now() - start )
 			
 			if( errors.length ) {
@@ -40,37 +33,6 @@ namespace $ {
 			target.text( `console.info( '%c ▫ $mol_build2 ▫ Audit passed', 'color:forestgreen; font-weight:bolder' )` )
 			
 			return [ target ]
-		}
-
-		protected checker( slice: $mol_build2_package_slice ) {
-			return this.checker_rpc( slice )?.remote() ?? null
-		}
-
-		@ $mol_mem_key
-		protected checker_rpc( slice: $mol_build2_package_slice ) {
-			const paths = this.ts_paths( slice )
-			if( !paths.length ) return null
-
-			const root = this.root_dir().path()
-
-			return this.$.$mol_build_checker_worker.make({
-				root: $mol_const(root),
-				paths: $mol_const(paths),
-				add: changes => this.checker_changes_apply(changes),
-			})
-		}
-
-		@ $mol_action
-		checker_changes_apply( changes: $mol_build_checker_changes ) {
-			for( const [ path, data ] of changes.writes ) {
-				try {
-					this.$.$mol_file.relative( path ).text( data, 'virt' )
-				} catch (e) {
-					if ($mol_promise_like(e)) $mol_fail_hidden(e)
-					$mol_fail_log(e)
-				}
-			}
-			this.recheck_count(null)
 		}
 
 		@ $mol_mem_key
@@ -97,7 +59,7 @@ namespace $ {
 
 			}
 
-			return sources.map( src => src.path() )
+			return this.root().checker().slice(sources)
 		}
 
 	}

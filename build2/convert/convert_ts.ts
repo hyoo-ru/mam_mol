@@ -43,9 +43,7 @@ namespace $ {
 			const source = this.source()
 
 			const is_module = this.root().source([ this.$.$mol_build2_source_ts, source ])?.module()
-
-			const src_text = source.text()
-			return this.root().checker().transpile(src_text, is_module, source.path())
+			return this.root().checker().transpiled(source)
 		}
 		
 	}

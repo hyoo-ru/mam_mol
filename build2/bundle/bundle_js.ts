@@ -11,7 +11,7 @@ namespace $ {
 			const script = output.resolve( `${prefix}.js` ) 
 			const map = output.resolve( `${prefix}.js.map` ) 
 
-			const concater = new this.$.$mol_sourcemap_builder( script.name(), ';' )
+			const concater = new this.$.$mol_sourcemap_builder( '', ';' )
 			concater.add( '#!/usr/bin/env node\n"use strict"' )
 
 			if( /node/.test( prefix ) ) {

@@ -6,15 +6,18 @@ namespace $ {
 			const { repeat_greedy, word_break_only, or, space_only } = $mol_regexp
 
 			const word = repeat_greedy( /[a-zA-Z0-9]/, 1 )
+			const lower_word = [ /[a-z]/, repeat_greedy( /[a-zA-Z0-9]/, 0 ) ] as const
 			const spaces = repeat_greedy( space_only )
 			const spaces_req = repeat_greedy( space_only, 1 )
 			const string_single = repeat_greedy( /[^']/ )
 			const string_double = repeat_greedy( /[^"]/ )
 			const path = [ "'", { path: string_single }, "'", or, '"', { path: string_double }, '"' ] as const
+			const pkg_path = [ "'", { pkg: string_single }, "'", or, '"', { pkg: string_double }, '"' ] as const
 
 			return $mol_regexp.from({
 				string: [ "'", string_single, "'", or, '"', string_double, '"' ],
-				fqn: [ '$', { name: [ word, repeat_greedy([ /[._]/, word ]) ] } ],
+				bracket: [ '$', { pack: lower_word }, spaces, '[', spaces, pkg_path, spaces, ']' ],
+				fqn: [ '$', { name: [ lower_word, repeat_greedy([ /[._]/, word ]) ] } ],
 				req: [ word_break_only, 'require', spaces, '(', spaces, path, spaces, ')' ],
 				imp: [ word_break_only, 'import', word_break_only, [ spaces, '(', spaces, path, spaces, ')', or, spaces_req, repeat_greedy( /[^'"]/, 0 ), path ] ],
 			})
@@ -193,10 +196,6 @@ namespace $ {
 
 			const module = this.module_of( text )
 
-			if( $mol_build2_source_resolver_regex.commonjs.test( text ) || module ) {
-				add({}, 0)
-			}
-
 			const scan = ( source_text: string )=> {
 				for( const line of this.mask_templates( source_text ).split( '\n' ) ) {
 
@@ -211,6 +210,23 @@ namespace $ {
 							path = path.replace( /(\/[^\/.]+)$/, '$1.js' ).replace( /\/$/, '/index.js' )
 
 							add({ path }, priority)
+						}
+
+						const pack = token.groups.pack
+						const pkg = token.groups.pkg
+						if( pack && pkg ) {
+							if( pack !== 'node' && pack !== 'npm' ) {
+								add({ fqn: `${ pack }/${ pkg }` }, priority)
+							} else {
+								add({ fqn: pack }, priority)
+								deps.add( pkg )
+
+								if( pkg !== 'internal' && !$node_internal_check( pkg ) ) {
+									add({
+										path: `node_modules/${ pkg }/package.json`,
+									}, priority)
+								}
+							}
 						}
 
 						const name = token.groups.name

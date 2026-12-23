@@ -14,7 +14,7 @@ namespace $ {
 			const target = output.resolve( `${prefix}.js` )
 			const targetMap = output.resolve( `${prefix}.js.map` )
 			
-			const concater = new this.$.$mol_sourcemap_builder( target.name(), ';' )
+			const concater = new this.$.$mol_sourcemap_builder( '', ';' )
 			concater.add( '"use strict"' )
 			
 			const prod = prefix === 'node.test'
