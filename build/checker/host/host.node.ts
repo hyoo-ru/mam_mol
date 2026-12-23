@@ -1,5 +1,5 @@
 namespace $ {
-	export class $mol_build_checker_host extends $mol_object {
+	export class $mol_build_checker_host extends $mol_object implements $mol_build_checker_slice_host {
 		static worker_uri() { return __filename }
 
 		checker_max_mem() {
@@ -32,7 +32,7 @@ namespace $ {
 			})
 		}
 
-		protected remote() { return this.checker().remote() }
+		remote() { return this.checker().remote() }
 
 		protected batch = {} as Record<string, string>
 		protected batch_waiter = null as null | Promise<Record<string, string>>
@@ -60,7 +60,7 @@ namespace $ {
 			}
 
 			const remote = this.remote()
-			const batch = $mol_wire_sync(this).batch_add(text, path)
+			const batch = { [path]: text} //$mol_wire_sync(this).batch_add(text, path)
 
 			const all = remote.transpile(batch)
 			const item  = all?.[path]
@@ -72,12 +72,33 @@ namespace $ {
 
 		}
 
+		readonly path_map = new Map<$mol_file, [ usages: number, version: number | bigint ]>()
+
+		protected path_map_gc_apply() {
+			const remote = this.remote()
+
+			const to_remove = [] as string[]
+			for (const [file, [ usages ] ] of this.path_map) {
+				if (usages > 0) continue
+				to_remove.push(file.path())
+				this.path_map.delete(file)
+			}
+
+			if (! to_remove.length) return
+			console.log('remove paths', to_remove.length)
+			$mol_wire_async(remote).remove(to_remove)
+		}
+
+		path_map_gc() {
+			new $mol_after_frame(() => this.path_map_gc_apply())
+		}
+
 		// mem_key будет не экономичен по памяти тут
 		// нельзя перезапускать - сломается счетчик ссылок в slice
 		slice(sources: readonly $mol_file[]) {
 			return this.$.$mol_build_checker_slice.make({
 				sources: $mol_const(sources),
-				remote: () => this.remote(),
+				host: () => this,
 			})
 		}
 

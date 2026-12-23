@@ -1,80 +1,69 @@
 namespace $ {
+	export type $mol_build_checker_slice_host = {
+		remote(): $mol_build_checker_shared
+		path_map: Map<$mol_file, [ usages: number, version: number | bigint ]>
+		path_map_gc(): void
+	}
+
 	export class $mol_build_checker_slice extends $mol_object {
-		constructor() {
-			super()
-			this.slice_add()
-		}
-
 		sources() { return [] as readonly $mol_file[] }
-		remote() { return null! as $mol_build_checker_shared }
-		override destructor() { this.slice_remove() }
+		host(): $mol_build_checker_slice_host { return null! }
 
-		protected static readonly paths_map = {} as Record<string, [ usages: number, version: number | bigint ]>
-		protected get paths_map() { return this.$.$mol_build_checker_slice.paths_map }
+		protected remote() { return this.host().remote() }
+		protected paths_map() { return this.host().path_map }
 
-		protected slice_remove() {
-			const sources = this.sources()
-			const remote = this.remote()
-			const pm = this.paths_map
-			const to_remove = [] as string[]
-
-			for (const source of sources) {
-				const path = source.path()
-
-				if ( ! pm[path] ) continue
-				if (--pm[path][0] > 0) continue
-
-				delete pm[path]
-				to_remove.push(path)
+		override destructor() {
+			const pm = this.paths_map()
+			for (const source of this.sources()) {
+				const rec = pm.get(source)
+				if ( ! rec?.[0] ) continue
+				--rec[0]
 			}
-
-			if (! to_remove.length) return
-
-			const task = $mol_wire_async(() => remote.remove(to_remove))
-			task()
+			this.host().path_map_gc()
 		}
+
+		protected added = false
 
 		@ $mol_mem
 		state() {
+			const sources = this.sources()
+			const pm = this.paths_map()
+
+			if (! this.added) {
+				for (const source of sources) {
+					let rec = pm.get(source)
+					if (! rec) pm.set(source, rec = [0, 0])
+					rec[0]++
+				}
+				this.added = true
+			}
+
 			const remote = this.remote()
-			const pm = this.paths_map
 
 			const changed = [] as string[]
-			const versions = [] as (number | bigint)[]
 
-			for (const source of this.sources()) {
+			for (const source of sources) {
 				const path = source.path()
 				const version = source.version()
 
-				if (! pm[path] || pm[path][1] === version) continue
+				const rec = pm.get(source)
+				if (! rec || rec[1] === version) continue
+				// rec[1] = source.version() // не идемпотентно, recheck - асинхронный
 				changed.push(path)
-				versions.push(version)
 			}
 
 			if (! changed.length) return
 
 			const result = remote.recheck(changed)
 
-			for (let i = 0; i < changed.length; i++) {
-				pm[changed[i]][1] = versions[i]
+			for (const source of sources) {
+				const rec = pm.get(source)
+				const version = source.version()
+				if (! rec || rec[1] === version) continue
+				rec[1] = version
 			}
 
 			return result
-		}
-
-		protected slice_add() {
-			const sources = this.sources()
-			const pm = this.paths_map
-			const added = [] as string[]
-
-			for (const source of sources) {
-				const path = source.path()
-				if ( ! (path in pm) ) {
-					pm[path] = [0, 0]
-					added.push(path)
-				}
-				pm[path][0]++
-			}
 		}
 
 	}

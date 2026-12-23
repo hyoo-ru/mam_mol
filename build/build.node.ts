@@ -329,8 +329,7 @@ namespace $ {
 		}
 		
 		@ $mol_mem_key
-		checker_slice( { path , exclude , bundle } : { path : string , bundle : string , exclude : readonly string[] } ) {
-
+		checker_slice( { path, bundle, exclude } : { path : string , bundle : string , exclude : readonly string[] } ) {
 			const sources = this.sourcesAll( [ path , exclude ] ).filter( src => /tsx?$/.test( src.ext() ) )
 
 			if( sources.length && bundle === 'node' ) {
@@ -340,7 +339,7 @@ namespace $ {
 					types.push( '\t' + JSON.stringify( dep ) + ' : typeof import\( ' + JSON.stringify( dep ) + ' ) // ' + src )
 				}
 				
-				const node_types = $mol_file.absolute( path ).resolve( `-node/deps.d.ts` )
+				const node_types = this.$.$mol_file.absolute( path ).resolve( `-node/deps.d.ts` )
 				node_types.text( '// @ts-nocheck\ninterface $node {\n ' + types.join( '\n' ) + '\n}' )
 				sources.push( node_types )
 			}

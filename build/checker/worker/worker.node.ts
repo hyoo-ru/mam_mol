@@ -17,19 +17,20 @@ namespace $ {
 				: this.$.$mol_file.absolute(this.root()).resolve('tsconfig.json')
 
 			const text = config_file.text()
-
 			return JSON.parse(text)
 		}
 
 		protected _options = null as null | ReturnType<typeof $node.typescript.getDefaultCompilerOptions>
 
+		protected ts() {
+			return $node.typescript
+		}
 		protected options() {
 			if (this._options) return this._options
 
-			const res = $node.typescript.parseJsonConfigFileContent( this.config_json() , $node.typescript.sys, '.' )
+			const res = this.ts().parseJsonConfigFileContent( this.config_json(), this.ts().sys, '.' )
 			if( res.errors.length ) throw res.errors
 			this._options = res.options
-
 			return res.options
 		}
 
@@ -41,50 +42,113 @@ namespace $ {
 		}
 
 		protected worker_data() { return this.rpc().worker_data() as Partial<$mol_build_checker_shared_data> }
-
 		protected remote() { return this.rpc().remote() }
 
 		start() {
-			try {
-				this.host()
-				$mol_wire_async(this.remote()).status('ok')
-			} catch(error) {
-				if ($mol_promise_like(error)) $mol_fail_hidden(error)
-				this.$.$mol_fail_log(error)
-				process.exit(1)
-			}
+			$mol_wire_async(this.remote()).status('ok')
 		}
 
-		protected run() {}
+		protected builder: undefined | ReturnType<typeof $node.typescript.createSemanticDiagnosticsBuilderProgram>
+		protected file_cache = {} as Record<string, ReturnType<typeof $node.typescript.createSourceFile> | null>
+		protected roots = new Set<string>()
 
-		protected watchers = {} as Record<string, ( path : string , kind : number )=> void>
-		protected errors = {} as Record<string, string[]>
-
-		remove(to_remove: readonly string[]) { this.host_paths([], to_remove) }
-
-		// Do not place async logic here, to prevent recheck calls race
-		recheck(changed: readonly string[]) {
-			this.host_paths(changed)
-
-			for (const path of changed) {
-				const mark_changed = this.watchers[path]
-				if (! mark_changed) continue
+		remove(to_remove: readonly string[]) {
+			for (const path of to_remove) {
+				this.roots.delete(path)
+				delete this.file_cache[path]
 				delete this.errors[path]
-				mark_changed(path, 2)
+			}
+			delete this.errors['']
+		}
+
+		protected errors = {} as Record<string, string[]>
+		recheck(changed: readonly string[]) {
+			delete this.errors['']
+			for (const path of changed) {
+				delete this.errors[path]
+				this.roots.add(path)
+				this.file_cache[path] = null
 			}
 
-			this.run()
+			const builder = this.make_builder()
 
-			console.log('recheck done, len=', Object.keys(this.errors))
+			for (const path of changed) {
+				const sourceFile = builder.getSourceFile(path)
+				if (! sourceFile) continue
+				for (const diagnostic of builder.getSemanticDiagnostics(sourceFile)) {
+					this.diagnostic_add(diagnostic)
+				}
+			}
 
+			return { errors: this.errors }
+		}
+
+		protected diagnostic_add(
+			diagnostic: Parameters<typeof $node.typescript.formatDiagnostic>[0]
+		) {
 			const errors = this.errors
 
-			return { errors }
+			if (! diagnostic.file) {
+				errors[''] ??= []
+				errors[''].push(this.diagnostic_text(diagnostic))
+				return
+			}
+
+			const root = this.root()
+			const error = this.ts().formatDiagnostic(diagnostic, {
+				getCurrentDirectory: () => root,
+				getCanonicalFileName: (path: string) => path.toLowerCase(),
+				getNewLine: () => '\n',
+			})
+			const name = diagnostic.file.fileName
+			if (!errors[name]) errors[name] = []
+			errors[name].push(error)
+		}
+
+		protected diagnostic_text(diagnostic: Parameters<typeof $node.typescript.formatDiagnostic>[0]) {
+			return this.ts().flattenDiagnosticMessageText(diagnostic.messageText, '\n')
+		}
+
+		protected make_builder() {
+			const ts = this.ts()
+			const root = this.root()
+			const file_cache = this.file_cache
+
+			return this.builder = ts.createSemanticDiagnosticsBuilderProgram(
+				[ ... this.roots ],
+				{ ...this.options(), emitDeclarationOnly: true },
+				{
+					...ts.sys,
+					getSourceFile(fileName, languageVersion) {
+						const cached = file_cache[fileName]
+						if (cached) return cached
+
+						const text = ts.sys.readFile(fileName)
+						if (text === undefined) return undefined
+						const sf = ts.createSourceFile(fileName, text, languageVersion, true)
+						;(sf as { version?: string }).version = text
+						file_cache[fileName] = sf
+						return sf
+					},
+					getSourceFileByPath(fileName, _path, languageVersion) {
+						return this.getSourceFile(fileName, languageVersion)
+					},
+					getDefaultLibFileName(options) {
+						return ts.getDefaultLibFilePath(options)
+					},
+					writeFile() {},
+					getCurrentDirectory() { return root },
+					getCanonicalFileName(fileName) { return fileName.toLowerCase() },
+					useCaseSensitiveFileNames() { return false },
+					getNewLine() { return '\n' },
+				},
+				this.builder,
+			)
 		}
 
 		transpile(name_text: Record<string, string>, is_module?: boolean) {
 			const opts = this.options()
-			const ts = $node.typescript
+			const ts = this.ts()
 			const compilerOptions = is_module
 				? { ...opts, module: ts.ModuleKind.CommonJS, noEmitHelpers: false }
 				: opts
@@ -92,18 +156,17 @@ namespace $ {
 
 			const result = {} as Record<string, $mol_build_checker_transpile_item>
 
-			const reportDiagnostics = true
 			for (const name of Object.keys(name_text)) {
 				const src = name_text[name]
-				const fileName = name.replace( /\.d\.ts$/, '.ts' )
-				const res = ts.transpileModule( src , { compilerOptions, fileName, reportDiagnostics } )
+				const fileName = name.replace(/\.d\.ts$/, '.ts')
+				const res = ts.transpileModule(src, { compilerOptions, fileName, reportDiagnostics: true })
 
-				const map = JSON.parse( res.sourceMapText! ) as $mol_sourcemap_raw
+				const map = JSON.parse(res.sourceMapText!) as $mol_sourcemap_raw
 				const text = this.$.$mol_sourcemap_strip(res.outputText)
-				const message = ! res.diagnostics?.length ? undefined : ts.formatDiagnostic( res.diagnostics[0] , {
-					getCurrentDirectory : ()=> root ,
-					getCanonicalFileName : ( path : string )=> path.toLowerCase() ,
-					getNewLine : ()=> '\n' ,
+				const message = !res.diagnostics?.length ? undefined : ts.formatDiagnostic(res.diagnostics[0], {
+					getCurrentDirectory: () => root,
+					getCanonicalFileName: (path: string) => path.toLowerCase(),
+					getNewLine: () => '\n',
 				})
 
 				result[name] = message ? { error: { message } } : { map, text }
@@ -111,102 +174,5 @@ namespace $ {
 
 			return result
 		}
-
-		@ $mol_mem
-		protected host() {
-			const options = this.options()
-			const root = this.root()
-			const host = $node.typescript.createWatchCompilerHost(
-				[],
-				
-				{
-					... options,
-					emitDeclarationOnly : true,
-				},
-				
-				{
-					... $node.typescript.sys ,
-					watchDirectory: ( path, cb ) => ({ close() {} }),
-					writeFile : (path , data )=> {},
-					setTimeout : ( cb : any )=> {
-						this.run = cb
-					} ,
-					watchFile : (path:string, cb:(path:string,kind:number)=>any )=> {
-						this.watchers[path] = cb
-						return { close(){ } }
-					},
-				},
-				
-				$node.typescript.createEmitAndSemanticDiagnosticsBuilderProgram,
-
-				( diagnostic )=> {
-
-					if( diagnostic.file ) {
-
-						const error = $node.typescript.formatDiagnostic( diagnostic , {
-							getCurrentDirectory : ()=> root ,
-							getCanonicalFileName : ( path : string )=> path.toLowerCase() ,
-							getNewLine : ()=> '\n' ,
-						})
-						const name = diagnostic.file.getSourceFile().fileName
-						if (!this.errors[name]) this.errors[name] = []
-						this.errors[name].push(error)
-					} else {
-						const text = diagnostic.messageText
-						this.$.$mol_log3_fail({
-							place : `${this}.host()` ,
-							message: typeof text === 'string' ? text : text.messageText ,
-						})
-					}
-					
-				} ,
-
-				()=> {}, //watch reports
-				
-				[], // project refs
-				
-				{ // watch options
-					synchronousWatchDirectory: true,
-					watchFile: 5,
-					watchDirectory: 0,
-				},
-				
-			)
-
-			const service = $node.typescript.createWatchProgram( host )
-
-			return { service, host, destructor: () => service.close() }
-		}
-
-		protected host_paths(add?: readonly string[], remove?: readonly string[]) {
-			const { service, host } = this.host()
-			const prev = host.rootFiles
-
-			let next: undefined | string[]
-
-			if (remove?.length) {
-				const remove_set = new Set(remove)
-				for (const add_path of add ?? []) remove_set.delete(add_path)
-
-				next = remove_set.size === 0 ? prev : prev.filter(path => ! remove_set.has(path))
-				if (next.length === prev.length) next = undefined
-
-				for (const path of remove_set) {
-					delete this.watchers[path]
-					delete this.errors[path]
-				}
-			}
-
-			if (add?.length) {
-				const add_set = new Set(add)
-				for (const path of (next ?? prev)) add_set.delete(path)
-				next = add_set.size === 0 ? next : [ ...(next ?? prev), ... add_set]
-			}
-
-			if (next) service.updateRootFileNames(next)
-
-			return host.rootFiles
-		}
 	}
-
 }
