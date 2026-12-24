@@ -84,7 +84,7 @@ namespace $ {
 	function readonly_arr(input: $mol_tree2, infered: readonly $mol_tree2[]) {
 		return [
 			input.data('readonly('),
-			infered.length === 1 ? infered[0] : input.struct( 'indent', infered),
+			... infered,
 			input.data(')[]'),
 		]
 	}
@@ -208,91 +208,117 @@ namespace $ {
 
 						'': ( input, belt, context )=> {
 
-							if (input.type[0] === '*') {
+							if (input.type[0] === '*' || input.type[0] === '/') {
+
+								let split = 0
+								while( input.type[split] === '*' || input.type[split] === '/' ) ++split
+
+								const operations = input.type.slice(0, split)
+								const base = input.type.slice(split)
+								const inner_object = ! base && operations.endsWith('*')
+
 								let unions = [] as $mol_tree2[]
+								let fields = [] as $mol_tree2[]
 
-								const hacked = ( [] as readonly $mol_tree2[] ).concat(
-									... input.kids.map( kid => {
-										if (kid.type[0] === '^') {
-											unions = unions.concat(kid.data(' & '), kid.hack_self(belt, context))
-											return []
-										}
+								if( input.type[0] === '*' || inner_object ) {
+									fields = ( [] as readonly $mol_tree2[] ).concat(
+										... input.kids.map( kid => {
+											if (kid.type[0] === '^') {
+												unions = unions.concat(kid.data(' & '), kid.hack_self(belt, context))
+												return []
+											}
 
-										const child = this.$mol_view_tree2_child(kid)
-										const ret = child.hack_self( belt )
+											const child = this.$mol_view_tree2_child(kid)
+											const ret = child.hack_self( belt )
 
-										return kid.struct( 'line', kid.type.match(/(?:\*|\?)/)
-											? [
-												channel_signature.call(this, kid, ...ret),
-												kid.data(': '),
-												...ret,
-												kid.data( ',' ),
-											]
-											: [
-												kid.data('\''),
-												kid.data( kid.type || kid.value ),
-												kid.data('\': '),
-												...ret,
-												kid.data( ',' ),
-											],
-										)
-									} )
-								)
-
-								if (input.type.length > 1 || ! hacked.length) {
-									return [
-										input.data('Record<string, '),
-										input.data(input.type.slice(1) || 'any'),
-										input.data('>'),
-										... unions
-									]
-								}
-
-								return [
-									input.data('({ '),
-									input.struct( 'indent', hacked),
-									input.data('}) '),
-									... unions
-								]
-
-							}
-
-							if( input.type[0] === '/' ) {
-								const array_type = [
-									input.type.length > 1
-										? input.data(input.type.slice(1))
-										: input.data('any')
-									]
-
-								if (array_type[0].value === 'any') {
-									return readonly_arr(input, array_type)
-								}
-
-								for (const kid of input.kids) {
-									let result = kid.hack_self(belt, context) as $mol_tree2[]
-
-									const val = result[0].value
-
-									if (val === 'string') {
-										result = kid.value.includes('`')
-											? [ kid.data(JSON.stringify(kid.value))]
-											: [ kid.data('`'), kid , kid.data('`') ]
-									} else if (val === 'boolean') result = [ kid.data(kid.type) ]
-									else if (kid.type[0] === '^') {
-										 result.push((kid.kids[0] ?? prop).data('[number]'))
-									} else continue
-
-									types.push(
-										type_enforce.call(
-											this,
-											input.data(`${ klass.type }_${prop.type.replace(/[\?\*]*/g, '')}__${++assert_count}`),
-											result,
-											array_type
-										)
+											return kid.struct( 'line', kid.type.match(/(?:\*|\?)/)
+												? [
+													channel_signature.call(this, kid, ...ret),
+													kid.data(': '),
+													...ret,
+													kid.data( ',' ),
+												]
+												: [
+													kid.data('\''),
+													kid.data( kid.type || kid.value ),
+													kid.data('\': '),
+													...ret,
+													kid.data( ',' ),
+												],
+											)
+										} )
 									)
 								}
 
-								return readonly_arr(input, array_type)
+								let inner = base ? [ input.data(base) ] : null
+
+								if( ! inner ) {
+									const inner_operation = operations[operations.length - 1]
+
+									if( inner_operation === '*' ) {
+										inner = fields.length
+											? [
+												input.data('({ '),
+												input.struct( 'indent', fields),
+												input.data('}) '),
+											]
+											: [
+												input.data('Record<string, '),
+												input.data('any'),
+												input.data('>'),
+											]
+									} else {
+										inner = readonly_arr(input, [ input.data('any') ])
+									}
+								}
+
+								let wrap = split
+								if( ! base ) --wrap
+
+								for( let index = wrap - 1; index >= 0; --index ) {
+									const operation = operations[index]
+
+									if( operation === '*' ) {
+										inner = [
+											input.data('Record<string, '),
+											... inner,
+											input.data('>'),
+										]
+									} else {
+										if( index === 0 && input.type[0] === '/' ) {
+											for (const kid of input.kids) {
+												let result = kid.hack_self(belt, context) as $mol_tree2[]
+
+												const val = result[0].value
+
+												if (val === 'string') {
+													result = kid.value.includes('`')
+														? [ kid.data(JSON.stringify(kid.value))]
+														: [ kid.data('`'), kid , kid.data('`') ]
+												} else if (val === 'boolean') result = [ kid.data(kid.type) ]
+												else if (kid.type[0] === '^') {
+													 result.push((kid.kids[0] ?? prop).data('[number]'))
+												} else continue
+
+												types.push(
+													type_enforce.call(
+														this,
+														input.data(`${ klass.type }_${prop.type.replace(/[\?\*]*/g, '')}__${++assert_count}`),
+														result,
+														inner,
+													)
+												)
+											}
+										}
+
+										inner = readonly_arr(input, inner)
+									}
+								}
+
+								return [
+									... inner,
+									... unions,
+								]
 							}
 
 							if( $mol_view_tree2_class_match( input ) ) {
