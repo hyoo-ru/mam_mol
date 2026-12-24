@@ -17,7 +17,7 @@ namespace $ {
 	 * а 'import bar from "pkg"' без упоминания 'foo' — нет.
 	 *
 	 * Конструктор принимает roots и changed — начальную очередь;
-	 * read — обычный пропс экземпляра.
+	 * read — обычный пропс экземпляра, возвращает текст файла или undefined.
 	 * checked хранит пути, уже поставленные в очередь; add пропускает их и не добавляет повторно.
 	 * pick_path() достаёт следующий путь из очереди или undefined, если очередь пуста.
 	 *
@@ -80,8 +80,8 @@ namespace $ {
 
 				const text = this.read(path)
 				if (! text) continue
-
 				if (! pattern.test(text)) continue
+
 				checked.add(path)
 				;(this.queue ??= []).push(path)
 			}

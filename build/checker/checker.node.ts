@@ -30,6 +30,7 @@ namespace $ {
 	export type $mol_build_checker_shared_data = {
 		root: string
 		config_path?: string
+		pipe?: string
 	}
 
 

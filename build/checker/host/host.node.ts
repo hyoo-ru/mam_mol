@@ -10,6 +10,13 @@ namespace $ {
 
 		root() { return '.' }
 
+		@ $mol_mem
+		protected lsp() {
+			return this.$.$mol_build_checker_lsp.make({
+				root: () => this.root(),
+			})
+		}
+
 		protected worker_uri() { return this.$.$mol_build_checker_host.worker_uri() }
 
 		@ $mol_mem
@@ -25,7 +32,8 @@ namespace $ {
 						maxOldGenerationSizeMb: this.checker_max_mem(),
 					},
 					workerData: {
-						root: this.root()
+						root: this.root(),
+						pipe: this.lsp().pipe(),
 					}
 				}),
 				uri: () => this.worker_uri(),
