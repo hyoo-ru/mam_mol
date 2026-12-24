@@ -1,6 +1,6 @@
 {
   "name": "mol_app_quine",
-  "version": "0.0.20261224120217",
+  "version": "0.0.20261224144514",
   "exports": {
     "node": {
       "import": "./node.mjs",
