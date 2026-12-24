@@ -78,13 +78,13 @@ namespace $ {
 			const builder = this.make_builder()
 			const program = builder.getProgram()
 			const queue = [ ... changed ]
-			const checked = new Set<string>()
+			const dependents = new $mol_build_checker_dependents(this.roots)
+			dependents.read = path => builder.getSourceFile(path)?.text
 
 			while (true) {
 				const path = queue.shift()
 				if (path === undefined) break
-				if (checked.has(path)) continue
-				checked.add(path)
+				if (dependents.is_checked(path)) continue
 
 				const source_file = builder.getSourceFile(path)
 				if (! source_file) continue
@@ -122,7 +122,7 @@ namespace $ {
 
 				// Проверяем зависимые рекурсивно: если у них тоже изменится .d.ts,
 				// их зависимые попадут в очередь на следующей итерации.
-				for (const dependent of this.dependents(builder, names, checked)) {
+				for (const dependent of dependents.find(names)) {
 					queue.push(dependent)
 				}
 			}
@@ -173,37 +173,6 @@ namespace $ {
 
 			ts.forEachChild(source_file, visit)
 			return names
-		}
-
-		protected dependents(
-			builder: ReturnType<typeof $node.typescript.createSemanticDiagnosticsBuilderProgram>,
-			names: Set<string>,
-			checked: Set<string>,
-		) {
-			const result = [] as string[]
-			if (! names.size) return result
-
-			// Зависимость — вхождение name как отдельного $...-идентификатора.
-			// Контекст не важен: код, комментарий или строка — всё считается.
-			// '$mol_a' матчится в '// $mol_a.extend($mol_b)' и '"$mol_a"', но не в '$mol_abc'.
-			const patterns = [ ... names ].map( name => new RegExp(
-				`(?:^|[^\\w$])${ name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }(?![\\w$])`
-			) )
-
-			for (const path of this.roots) {
-				if (checked.has(path)) continue
-				const source_file = builder.getSourceFile(path)
-				if (! source_file) continue
-
-				for (const pattern of patterns) {
-					if (pattern.test(source_file.text)) {
-						result.push(path)
-						break
-					}
-				}
-			}
-
-			return result
 		}
 
 		protected diagnostic_text(diagnostic: Parameters<typeof $node.typescript.formatDiagnostic>[0]) {

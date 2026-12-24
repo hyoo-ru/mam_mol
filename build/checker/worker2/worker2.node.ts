@@ -71,13 +71,12 @@ namespace $ {
 			$mol_wire_async(this.remote()).status('ok')
 		}
 
-		protected snapshot = undefined as undefined | $mol_build_checker_worker2_snapshot
-		protected snapshot_roots = ''
 		protected roots = new Set<string>()
+		protected roots_changed = false
 
 		remove(to_remove: readonly string[]) {
 			for (const path of to_remove) {
-				this.roots.delete(path)
+				if (this.roots.delete(path)) this.roots_changed = true
 				delete this.errors[path]
 			}
 			delete this.errors['']
@@ -85,65 +84,53 @@ namespace $ {
 
 		protected errors = {} as Record<string, string[]>
 
-		protected update_snapshot(changed: readonly string[]) {
-			const ts = this.ts()
-			const config = this.config()
-			const roots = [ ... this.roots ]
-			const signature = roots.join('\n')
+		protected snapshot_current = undefined as undefined | $mol_build_checker_worker2_snapshot
 
-			if (! this.snapshot) {
-				this.snapshot = this.api().createSnapshot({
-					createPrograms: [{ rootFiles: roots, compilerOptions: config.options }],
-				})
-				this.snapshot_roots = signature
-				return this.snapshot
-			}
+		protected snapshot(changed: readonly string[]) {
+			const compilerOptions = this.config().options
 
-			// Список корней меняется только при добавлении новых файлов или при remove().
-			if (this.snapshot_roots === signature) {
-				this.snapshot = this.snapshot.update({
-					fileNotifications: { changed: [ ... changed ] },
+			const prev = this.snapshot_current
+			this.snapshot_current = ! this.snapshot_current
+				? this.api().createSnapshot({ createPrograms: [{ rootFiles: [ ... this.roots ], compilerOptions }]})
+				: this.snapshot_current.update({
+					fileNotifications: { changed: changed as string[] },
+					reconfigurePrograms: ! this.roots_changed ? undefined : [{
+						id: this.snapshot_current.getProjects()[0].id as $mol_build_checker_worker2_project_id,
+						rootFiles: [ ... this.roots ],
+						compilerOptions,
+					}],
 					ensurePrograms: true,
 				})
-				return this.snapshot
-			}
 
-			const project = this.snapshot.getProjects()[0]
-			this.snapshot = this.snapshot.update({
-				fileNotifications: { changed: [ ... changed ] },
-				reconfigurePrograms: [{
-					id: project.id as $mol_build_checker_worker2_project_id,
-					rootFiles: roots,
-					compilerOptions: config.options,
-				}],
-				ensurePrograms: true,
-			})
-			this.snapshot_roots = signature
-			return this.snapshot
+			this.roots_changed = false
+
+			return [ prev, this.snapshot_current ] as const
 		}
 
 		recheck(changed: readonly string[]) {
 			const errors = this.errors
 			delete errors['']
 
-			const old_snapshot = this.snapshot
-			const old_program = old_snapshot?.getProjects()[0]?.program
-
 			for (const path of changed) {
 				delete errors[path]
-				this.roots.add(path)
+				if (! this.roots.has(path)) {
+					this.roots.add(path)
+					this.roots_changed = true
+				}
 			}
+			const [old_snapshot, snapshot] = this.snapshot(changed)
 
-			const snapshot = this.update_snapshot(changed)
 			const program = snapshot.getProjects()[0].program
-			const queue = [ ... changed ]
-			const checked = new Set<string>()
+			const old_program = old_snapshot?.getProjects()[0]?.program
 
-			while (true) {
-				const path = queue.shift()
-				if (path === undefined) break
-				if (checked.has(path)) continue
-				checked.add(path)
+			const queue = [ ... changed ]
+
+			const dependents = new $mol_build_checker_dependents(this.roots)
+			dependents.read = path => program.getSourceFile(path)?.text
+
+			let path
+			while ((path = queue.shift()) !== undefined) {
+				if (dependents.is_checked(path)) continue
 
 				const source_file = program.getSourceFile(path)
 				if (! source_file) continue
@@ -151,13 +138,13 @@ namespace $ {
 				delete errors[path]
 
 				for (const diagnostic of program.getSemanticDiagnostics(path)) {
-					const name = diagnostic.fileName ?? ''
 					if (! diagnostic.fileName) {
 						errors[''] ??= []
 						errors[''].push(this.ts().flattenDiagnosticMessage(diagnostic, '\n'))
 						continue
 					}
 
+					const name = diagnostic.fileName
 					if (! errors[name]) errors[name] = []
 					errors[name].push(this.format_diagnostic(diagnostic, program))
 				}
@@ -180,12 +167,12 @@ namespace $ {
 
 				// Проверяем зависимые рекурсивно: если у них тоже изменится .d.ts,
 				// их зависимые попадут в очередь на следующей итерации.
-				for (const dependent of this.dependents(names, checked)) {
+				for (const dependent of dependents.find(names)) {
 					queue.push(dependent)
 				}
 			}
 
-			if (old_snapshot && old_snapshot !== snapshot) old_snapshot.dispose()
+			old_snapshot?.dispose()
 
 			return { errors }
 		}
@@ -233,38 +220,6 @@ namespace $ {
 
 			source_file.forEachChild(visit)
 			return names
-		}
-
-		protected dependents(names: Set<string>, checked: Set<string>) {
-			const result = [] as string[]
-			if (! names.size) return result
-
-			// Зависимость — вхождение name как отдельного $...-идентификатора.
-			// Контекст не важен: код, комментарий или строка — всё считается.
-			// '$mol_a' матчится в '// $mol_a.extend($mol_b)' и '"$mol_a"', но не в '$mol_abc'.
-			const patterns = [ ... names ].map(name => new RegExp(
-				`(?:^|[^\\w$])${ name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }(?![\\w$])`
-			))
-
-			for (const path of this.roots) {
-				if (checked.has(path)) continue
-
-				let text: string
-				try {
-					text = $node.fs.readFileSync(path, 'utf8')
-				} catch {
-					continue
-				}
-
-				for (const pattern of patterns) {
-					if (pattern.test(text)) {
-						result.push(path)
-						break
-					}
-				}
-			}
-
-			return result
 		}
 
 		protected format_diagnostic(
