@@ -108,6 +108,13 @@ namespace $ {
 		}
 
 		recheck(changed: readonly string[]) {
+			const start = Date.now()
+			this.$.$mol_log3_come({
+				place: this,
+				message: 'Rechecking',
+				changed: changed.length,
+			})
+
 			const errors = this.errors
 			delete errors['']
 
@@ -129,6 +136,7 @@ namespace $ {
 			dependents.read = path => program.getSourceFile(path)?.text
 
 			let path
+			let errors_count = 0
 			while ((path = queue.shift()) !== undefined) {
 				if (dependents.is_checked(path)) continue
 
@@ -141,11 +149,13 @@ namespace $ {
 					if (! diagnostic.fileName) {
 						errors[''] ??= []
 						errors[''].push(this.ts().flattenDiagnosticMessage(diagnostic, '\n'))
+						errors_count++
 						continue
 					}
 
 					const name = diagnostic.fileName
 					if (! errors[name]) errors[name] = []
+					errors_count++
 					errors[name].push(this.format_diagnostic(diagnostic, program))
 				}
 
@@ -173,6 +183,13 @@ namespace $ {
 			}
 
 			old_snapshot?.dispose()
+
+			this.$.$mol_log3_done({
+				place: this,
+				message: 'Rechecked',
+				errors_count,
+				duration: `${ Date.now() - start }ms`,
+			})
 
 			return { errors }
 		}

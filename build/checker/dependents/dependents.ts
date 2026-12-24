@@ -72,9 +72,10 @@ namespace $ {
 				if (this.checked.has(path)) continue
 
 				const text = this.read(path)
-				if (text === undefined) continue
+				if (! text) continue
 
-				if (pattern.test(text)) found.push(path)
+				if (! pattern.test(text)) continue
+				found.push(path)
 			}
 
 			return found

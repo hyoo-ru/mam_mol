@@ -63,6 +63,13 @@ namespace $ {
 
 		protected errors = {} as Record<string, string[]>
 		recheck(changed: readonly string[]) {
+			const start = Date.now()
+			this.$.$mol_log3_come({
+				place: this,
+				message: 'Rechecking',
+				changed: changed.length,
+			})
+
 			const errors = this.errors
 			delete errors['']
 
@@ -81,9 +88,9 @@ namespace $ {
 			const dependents = new $mol_build_checker_dependents(this.roots)
 			dependents.read = path => builder.getSourceFile(path)?.text
 
-			while (true) {
-				const path = queue.shift()
-				if (path === undefined) break
+			let path
+			let errors_count = 0
+			while ((path = queue.shift()) !== undefined) {
 				if (dependents.is_checked(path)) continue
 
 				const source_file = builder.getSourceFile(path)
@@ -95,12 +102,14 @@ namespace $ {
 					if (! diagnostic.file) {
 						errors[''] ??= []
 						errors[''].push(this.diagnostic_text(diagnostic))
+						errors_count++
 						continue
 					}
 
 					const error = this.ts().formatDiagnostic(diagnostic, this.format_host())
 					const name = diagnostic.file.fileName
 					if (!errors[name]) errors[name] = []
+					errors_count++
 					errors[name].push(error)
 				}
 
@@ -126,6 +135,13 @@ namespace $ {
 					queue.push(dependent)
 				}
 			}
+
+			this.$.$mol_log3_done({
+				place: this,
+				message: 'Rechecked',
+				errors_count,
+				duration: `${ Date.now() - start }ms`,
+			})
 
 			return { errors }
 		}

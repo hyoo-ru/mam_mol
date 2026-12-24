@@ -85,7 +85,6 @@ namespace $ {
 			}
 
 			if (! to_remove.length) return
-			console.log('remove paths', to_remove.length)
 			$mol_wire_async(remote).remove(to_remove)
 		}
 
