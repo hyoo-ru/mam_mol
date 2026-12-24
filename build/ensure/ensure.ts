@@ -1,6 +1,7 @@
 namespace $ {
 	export interface $mol_build_ensure_plugin {
 		ensure(path: string): boolean
+		version(path: string): $mol_semver | null
 	}
 
 	export class $mol_build_ensure extends $mol_object {
@@ -49,8 +50,27 @@ namespace $ {
 		}
 
 		@ $mol_mem_key
+		version( path : string ): $mol_semver | null {
+			this.ensure(path)
+			const mod = this.$.$mol_file.absolute( path )
+			const target = mod.type() === 'dir' ? path : mod.parent().path()
+
+			for (const ensurer of [ ...this.ensurers(), this.ensurer_fallback() ]) {
+				try {
+					const version = ensurer?.version(target)
+					if (version) return version
+				} catch (e) {
+					if ($mol_promise_like(e)) $mol_fail_hidden(e)
+					$mol_fail_log(e)
+				}
+			}
+
+			return null
+		}
+
+		@ $mol_mem_key
 		ensure( path : string ): boolean {
-			const mod = $mol_file.absolute( path )
+			const mod = this.$.$mol_file.absolute( path )
 			const parent = mod.parent()
 
 			if( mod !== this.root() ) this.ensure( parent.path() )
