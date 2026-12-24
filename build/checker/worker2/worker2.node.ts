@@ -72,11 +72,11 @@ namespace $ {
 		}
 
 		protected roots = new Set<string>()
-		protected roots_changed = false
+		protected roots_old_size = 0
 
 		remove(to_remove: readonly string[]) {
 			for (const path of to_remove) {
-				if (this.roots.delete(path)) this.roots_changed = true
+				if (this.roots.delete(path)) this.roots_old_size = 0
 				delete this.errors[path]
 			}
 			delete this.errors['']
@@ -88,21 +88,22 @@ namespace $ {
 
 		protected snapshot(changed: readonly string[]) {
 			const compilerOptions = this.config().options
+			const roots_size = this.roots.size
+			const reconfigure = roots_size !== this.roots_old_size
+			this.roots_old_size = roots_size
 
 			const prev = this.snapshot_current
-			this.snapshot_current = ! this.snapshot_current
+			this.snapshot_current = ! prev
 				? this.api().createSnapshot({ createPrograms: [{ rootFiles: [ ... this.roots ], compilerOptions }]})
-				: this.snapshot_current.update({
+				: prev.update({
 					fileNotifications: { changed: changed as string[] },
-					reconfigurePrograms: ! this.roots_changed ? undefined : [{
-						id: this.snapshot_current.getProjects()[0].id as $mol_build_checker_worker2_project_id,
+					reconfigurePrograms: ! reconfigure ? undefined : [{
+						id: prev.getProjects()[0].id as $mol_build_checker_worker2_project_id,
 						rootFiles: [ ... this.roots ],
 						compilerOptions,
 					}],
 					ensurePrograms: true,
 				})
-
-			this.roots_changed = false
 
 			return [ prev, this.snapshot_current ] as const
 		}
@@ -113,6 +114,7 @@ namespace $ {
 				place: this,
 				message: 'Rechecking',
 				changed: changed.length,
+				roots: this.roots.size,
 			})
 
 			const errors = this.errors
@@ -120,28 +122,21 @@ namespace $ {
 
 			for (const path of changed) {
 				delete errors[path]
-				if (! this.roots.has(path)) {
-					this.roots.add(path)
-					this.roots_changed = true
-				}
+				this.roots.add(path)
 			}
-			const [old_snapshot, snapshot] = this.snapshot(changed)
+			const [snapshot_old, snapshot] = this.snapshot(changed)
 
 			const program = snapshot.getProjects()[0].program
-			const old_program = old_snapshot?.getProjects()[0]?.program
+			const program_old = snapshot_old?.getProjects()[0]?.program
 
-			const queue = [ ... changed ]
-
-			const dependents = new $mol_build_checker_dependents(this.roots)
+			const dependents = new $mol_build_checker_dependents(this.roots, changed)
 			dependents.read = path => program.getSourceFile(path)?.text
 
 			let path
 			let errors_count = 0
-			while ((path = queue.shift()) !== undefined) {
-				if (dependents.is_checked(path)) continue
-
-				const source_file = program.getSourceFile(path)
-				if (! source_file) continue
+			while (path = dependents.pick_path()) {
+				const source = program.getSourceFile(path)
+				if (! source) continue
 
 				delete errors[path]
 
@@ -159,36 +154,32 @@ namespace $ {
 					errors[name].push(this.format_diagnostic(diagnostic, program))
 				}
 
-				if (! old_program) continue
+				if (! program_old) continue
 
 				// Сравниваем старый и новый .d.ts: если публичный API файла не изменился,
 				// то из-за него ошибки в других файлах появиться не могли — зависимых не проверяем.
-				const old_source_file = old_program.getSourceFile(path)
-				const old_text = old_source_file ? this.declaration_text(old_program, old_source_file) : ''
-				const new_text = this.declaration_text(program, source_file)
-				if (old_text === new_text) continue
+				const source_old = program_old.getSourceFile(path)
+				const text_old = source_old ? this.declaration_text(program_old, source_old) : ''
+				const text = this.declaration_text(program, source)
+				if (text_old === text) continue
 
 				// .d.ts изменился — ищем файлы, использующие его экспорты.
 				// Старые имена тоже берём, если экспорт переименовали или удалили.
-				const names = this.export_names(source_file)
-				if (old_source_file) {
-					for (const name of this.export_names(old_source_file)) names.add(name)
-				}
+				const names = this.export_names(source, source_old)
 
 				// Проверяем зависимые рекурсивно: если у них тоже изменится .d.ts,
 				// их зависимые попадут в очередь на следующей итерации.
-				for (const dependent of dependents.find(names)) {
-					queue.push(dependent)
-				}
+				dependents.add(names)
 			}
 
-			old_snapshot?.dispose()
+			snapshot_old?.dispose()
 
 			this.$.$mol_log3_done({
 				place: this,
 				message: 'Rechecked',
 				errors_count,
 				duration: `${ Date.now() - start }ms`,
+				roots: this.roots.size,
 			})
 
 			return { errors }
@@ -196,18 +187,18 @@ namespace $ {
 
 		protected declaration_text(
 			program: $mol_build_checker_worker2_program,
-			source_file: $mol_build_checker_worker2_source_file,
+			source: $mol_build_checker_worker2_source_file,
 		) {
-			if (source_file.isDeclarationFile) return source_file.text
+			if (source.isDeclarationFile) return source.text
 
-			for (const [ file_name, output ] of program.getDeclarationEmit([ source_file.fileName ]).outputFiles) {
+			for (const [ file_name, output ] of program.getDeclarationEmit([ source.fileName ]).outputFiles) {
 				if (file_name.endsWith('.d.ts')) return output.text
 			}
 
 			return ''
 		}
 
-		protected export_names(source_file: $mol_build_checker_worker2_source_file) {
+		protected export_names(...sources: readonly ($mol_build_checker_worker2_source_file | undefined)[]) {
 			const ast = this.ast()
 			const names = new Set<string>()
 
@@ -235,7 +226,7 @@ namespace $ {
 				node.forEachChild(visit)
 			}
 
-			source_file.forEachChild(visit)
+			sources.forEach(source => source?.forEachChild(visit))
 			return names
 		}
 

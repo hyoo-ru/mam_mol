@@ -48,7 +48,7 @@ namespace $ {
 			$mol_wire_async(this.remote()).status('ok')
 		}
 
-		protected builder: undefined | ReturnType<typeof $node.typescript.createSemanticDiagnosticsBuilderProgram>
+		protected builder_current: undefined | ReturnType<typeof $node.typescript.createSemanticDiagnosticsBuilderProgram>
 		protected file_cache = {} as Record<string, ReturnType<typeof $node.typescript.createSourceFile> | null>
 		protected roots = new Set<string>()
 
@@ -68,13 +68,11 @@ namespace $ {
 				place: this,
 				message: 'Rechecking',
 				changed: changed.length,
+				roots: this.roots.size,
 			})
 
 			const errors = this.errors
 			delete errors['']
-
-			// Старая программа нужна, чтобы получить .d.ts файла до изменения.
-			const old_program = this.builder?.getProgram()
 
 			for (const path of changed) {
 				delete errors[path]
@@ -82,23 +80,22 @@ namespace $ {
 				this.file_cache[path] = null
 			}
 
-			const builder = this.make_builder()
+			const [builder_old, builder] = this.builder()
 			const program = builder.getProgram()
-			const queue = [ ... changed ]
-			const dependents = new $mol_build_checker_dependents(this.roots)
+			// Старая программа нужна, чтобы получить .d.ts файла до изменения.
+			const program_old = builder_old?.getProgram()
+			const dependents = new $mol_build_checker_dependents(this.roots, changed)
 			dependents.read = path => builder.getSourceFile(path)?.text
 
 			let path
 			let errors_count = 0
-			while ((path = queue.shift()) !== undefined) {
-				if (dependents.is_checked(path)) continue
-
-				const source_file = builder.getSourceFile(path)
-				if (! source_file) continue
+			while (path = dependents.pick_path()) {
+				const source = builder.getSourceFile(path)
+				if (! source) continue
 
 				delete errors[path]
 
-				for (const diagnostic of program.getSemanticDiagnostics(source_file)) {
+				for (const diagnostic of program.getSemanticDiagnostics(source)) {
 					if (! diagnostic.file) {
 						errors[''] ??= []
 						errors[''].push(this.diagnostic_text(diagnostic))
@@ -113,27 +110,22 @@ namespace $ {
 					errors[name].push(error)
 				}
 
-				if (! old_program) continue
+				if (! program_old) continue
 
 				// Сравниваем старый и новый .d.ts: если публичный API файла не изменился,
 				// то из-за него ошибки в других файлах появиться не могли — зависимых не проверяем.
-				const old_source_file = old_program.getSourceFile(path)
-				const old_text = old_source_file ? this.declaration_text(old_program, old_source_file) : ''
-				const new_text = this.declaration_text(program, source_file)
-				if (old_text === new_text) continue
+				const source_old = program_old.getSourceFile(path)
+				const text_old = source_old ? this.declaration_text(program_old, source_old) : ''
+				const text = this.declaration_text(program, source)
+				if (text_old === text) continue
 
 				// .d.ts изменился — ищем файлы, использующие его экспорты.
 				// Старые имена тоже берём, если экспорт переименовали или удалили.
-				const names = this.export_names(source_file)
-				if (old_source_file) {
-					for (const name of this.export_names(old_source_file)) names.add(name)
-				}
+				const names = this.export_names(source, source_old)
 
 				// Проверяем зависимые рекурсивно: если у них тоже изменится .d.ts,
 				// их зависимые попадут в очередь на следующей итерации.
-				for (const dependent of dependents.find(names)) {
-					queue.push(dependent)
-				}
+				dependents.add(names)
 			}
 
 			this.$.$mol_log3_done({
@@ -141,6 +133,7 @@ namespace $ {
 				message: 'Rechecked',
 				errors_count,
 				duration: `${ Date.now() - start }ms`,
+				roots: this.roots.size,
 			})
 
 			return { errors }
@@ -148,18 +141,18 @@ namespace $ {
 
 		protected declaration_text(
 			program: ReturnType<typeof $node.typescript.createProgram>,
-			source_file: ReturnType<typeof $node.typescript.createSourceFile>,
+			source: ReturnType<typeof $node.typescript.createSourceFile>,
 		) {
-			if (source_file.isDeclarationFile) return source_file.text
+			if (source.isDeclarationFile) return source.text
 
 			let text = ''
-			program.emit(source_file, (file_name, data) => {
+			program.emit(source, (file_name, data) => {
 				if (file_name.endsWith('.d.ts')) text = data
 			}, undefined, true)
 			return text
 		}
 
-		protected export_names(source_file: ReturnType<typeof $node.typescript.createSourceFile>) {
+		protected export_names(...sources: readonly (ReturnType<typeof $node.typescript.createSourceFile> | undefined)[]) {
 			const ts = this.ts()
 			const names = new Set<string>()
 
@@ -187,7 +180,7 @@ namespace $ {
 				ts.forEachChild(node, visit)
 			}
 
-			ts.forEachChild(source_file, visit)
+			sources.forEach(source => source && ts.forEachChild(source, visit))
 			return names
 		}
 
@@ -204,11 +197,12 @@ namespace $ {
 			}
 		}
 
-		protected make_builder() {
+		protected builder() {
+			const prev = this.builder_current
 			const ts = this.ts()
 			const file_cache = this.file_cache
 
-			return this.builder = ts.createSemanticDiagnosticsBuilderProgram(
+			this.builder_current = ts.createSemanticDiagnosticsBuilderProgram(
 				[ ... this.roots ],
 				{ ...this.options(), emitDeclarationOnly: true },
 				{
@@ -234,8 +228,10 @@ namespace $ {
 					...this.format_host(),
 					useCaseSensitiveFileNames() { return false },
 				},
-				this.builder,
+				prev,
 			)
+
+			return [ prev, this.builder_current ] as const
 		}
 
 		transpile(name_text: Record<string, string>, is_module?: boolean) {

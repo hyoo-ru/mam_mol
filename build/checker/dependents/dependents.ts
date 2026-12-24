@@ -16,50 +16,57 @@ namespace $ {
 	 * 'import { foo } from "pkg"' и 'import { foo as bar } from "pkg"' матчатся по 'foo',
 	 * а 'import bar from "pkg"' без упоминания 'foo' — нет.
 	 *
-	 * Конструктор принимает roots; read — обычный пропс экземпляра.
-	 * checked ведётся через is_checked(path): true, если путь уже проверен, иначе добавляет его.
+	 * Конструктор принимает roots и changed — начальную очередь;
+	 * read — обычный пропс экземпляра.
+	 * checked хранит пути, уже поставленные в очередь; add пропускает их и не добавляет повторно.
+	 * pick_path() достаёт следующий путь из очереди или undefined, если очередь пуста.
 	 *
 	 * @example
 	 * // Вход:
 	 * // exports = new Set([ '$mol_a', 'foo' ])
 	 * // roots = new Set([ '/app/a.ts', '/app/b.ts', '/app/c.ts', '/app/d.ts' ])
-	 * // deps = new $mol_build_checker_dependents( roots )
+	 * // deps = new $mol_build_checker_dependents( roots, [ '/app/a.ts' ] )
 	 * // deps.read = path => fs.readFileSync( path, 'utf8' )
-	 * // deps.is_checked( '/app/a.ts' ) // false — путь отмечен проверенным
-	 * // deps.find( exports )
-	 * //
+	 * // deps.add( exports )
+	 * // deps.pick_path() // '/app/a.ts'
+	 * // deps.pick_path() // '/app/b.ts'
+	 * // deps.pick_path() // '/app/c.ts'
+	 * // deps.pick_path() // undefined
+	 *
 	 * // Файлы:
 	 * // /app/a.ts: $mol_a.extend( $mol_b )
 	 * // /app/b.ts: $mol_a += 1
 	 * // /app/c.ts: import { foo } from 'pkg'
 	 * // /app/d.ts: $mol_abc += 1
-	 * //
-	 * // Выход:
-	 * // [ '/app/b.ts', '/app/c.ts' ]
 	 *
 	 * Файлы из checked пропускаются, отсутствующие на диске — тоже.
 	 */
 	export class $mol_build_checker_dependents extends $mol_object {
 
-		constructor(protected roots: ReadonlySet<string>) {
+		constructor(
+			protected roots: ReadonlySet<string>,
+			protected changed: readonly string[],
+		) {
 			super()
 		}
 
-		protected checked = new Set<string>()
+		protected changed_index = 0
+		protected queue = undefined as undefined | string[]
+		protected checked = undefined as undefined | Set<string>
 
-		is_checked(path: string) {
-			if (this.checked.has(path)) return true
-			this.checked.add(path)
-			return false
+		pick_path() {
+			if (this.changed_index < this.changed.length) return this.changed[this.changed_index++]
+			return this.queue?.shift()
 		}
 
 		read(path: string): string | undefined {
 			return undefined
 		}
 
-		find(exports: ReadonlySet<string>) {
-			const found = [] as string[]
-			if (! exports.size) return found
+		add(exports: ReadonlySet<string>) {
+			if (! exports.size) return
+
+			const checked = this.checked ??= new Set(this.changed)
 
 			// Одна регулярка через '|' с границами идентификатора:
 			// [ '$mol_a', 'foo' ] -> /(?:^|[^\w$])(?:\$mol_a|foo)(?![\w$])/
@@ -69,16 +76,15 @@ namespace $ {
 			)
 
 			for (const path of this.roots) {
-				if (this.checked.has(path)) continue
+				if (checked.has(path)) continue
 
 				const text = this.read(path)
 				if (! text) continue
 
 				if (! pattern.test(text)) continue
-				found.push(path)
+				checked.add(path)
+				;(this.queue ??= []).push(path)
 			}
-
-			return found
 		}
 
 	}
