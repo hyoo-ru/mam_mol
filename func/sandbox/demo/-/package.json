@@ -1,6 +1,6 @@
 {
   "name": "mol_func_sandbox_demo",
-  "version": "0.0.20261224144639",
+  "version": "0.0.20261225143904",
   "exports": {
     "node": {
       "import": "./node.mjs",
