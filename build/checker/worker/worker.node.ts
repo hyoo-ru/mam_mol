@@ -20,11 +20,12 @@ namespace $ {
 			return JSON.parse(text)
 		}
 
-		protected _options = null as null | ReturnType<typeof $node.typescript.getDefaultCompilerOptions>
+		protected _options = null as null | ReturnType<ReturnType<typeof this.ts>['getDefaultCompilerOptions']>
 
 		protected ts() {
-			return $node.typescript
+			return $node.typescript as typeof import('typescript')
 		}
+
 		protected options() {
 			if (this._options) return this._options
 
@@ -48,8 +49,8 @@ namespace $ {
 			$mol_wire_async(this.remote()).status('ok')
 		}
 
-		protected builder_current: undefined | ReturnType<typeof $node.typescript.createSemanticDiagnosticsBuilderProgram>
-		protected file_cache = {} as Record<string, ReturnType<typeof $node.typescript.createSourceFile> | null>
+		protected builder_current: undefined | ReturnType<ReturnType<typeof this.ts>['createSemanticDiagnosticsBuilderProgram']>
+		protected file_cache = {} as Record<string, ReturnType<ReturnType<typeof this.ts>['createSourceFile']> | null>
 		protected roots = new Set<string>()
 
 		remove(to_remove: readonly string[]) {
@@ -82,14 +83,31 @@ namespace $ {
 
 			const [builder_old, builder] = this.builder()
 			const program = builder.getProgram()
-			// Старая программа нужна, чтобы получить .d.ts файла до изменения.
+			// Старая программа нужна, чтобы получить старые имена экспортов.
 			const program_old = builder_old?.getProgram()
 			const dependents = new $mol_build_checker_dependents(this.roots, changed)
 			dependents.read = path => builder.getSourceFile(path)?.text
 
+			const paths = [] as string[]
 			let path
-			let errors_count = 0
 			while (path = dependents.pick_path()) {
+				paths.push(path)
+
+				const source = builder.getSourceFile(path)
+				if (! source) continue
+
+				// Ищем файлы, использующие экспорты проверенного файла.
+				// Старые имена тоже берём, если экспорт переименовали или удалили.
+				const source_old = program_old?.getSourceFile(path)
+				const names = this.export_names(source, source_old)
+
+				// Проверяем зависимые рекурсивно: их зависимые попадут в очередь
+				// на следующей итерации.
+				dependents.add(names)
+			}
+
+			let errors_count = 0
+			for (const path of paths) {
 				const source = builder.getSourceFile(path)
 				if (! source) continue
 
@@ -109,23 +127,6 @@ namespace $ {
 					errors_count++
 					errors[name].push(error)
 				}
-
-				if (! program_old) continue
-
-				// Сравниваем старый и новый .d.ts: если публичный API файла не изменился,
-				// то из-за него ошибки в других файлах появиться не могли — зависимых не проверяем.
-				const source_old = program_old.getSourceFile(path)
-				const text_old = source_old ? this.declaration_text(program_old, source_old) : ''
-				const text = this.declaration_text(program, source)
-				if (text_old === text) continue
-
-				// .d.ts изменился — ищем файлы, использующие его экспорты.
-				// Старые имена тоже берём, если экспорт переименовали или удалили.
-				const names = this.export_names(source, source_old)
-
-				// Проверяем зависимые рекурсивно: если у них тоже изменится .d.ts,
-				// их зависимые попадут в очередь на следующей итерации.
-				dependents.add(names)
 			}
 
 			this.$.$mol_log3_done({
@@ -139,20 +140,7 @@ namespace $ {
 			return { errors }
 		}
 
-		protected declaration_text(
-			program: ReturnType<typeof $node.typescript.createProgram>,
-			source: ReturnType<typeof $node.typescript.createSourceFile>,
-		) {
-			if (source.isDeclarationFile) return source.text
-
-			let text = ''
-			program.emit(source, (file_name, data) => {
-				if (file_name.endsWith('.d.ts')) text = data
-			}, undefined, true)
-			return text
-		}
-
-		protected export_names(...sources: readonly (ReturnType<typeof $node.typescript.createSourceFile> | undefined)[]) {
+		protected export_names(...sources: readonly (ReturnType<ReturnType<typeof this.ts>['createSourceFile']> | undefined)[]) {
 			const ts = this.ts()
 			const names = new Set<string>()
 
@@ -184,11 +172,11 @@ namespace $ {
 			return names
 		}
 
-		protected diagnostic_text(diagnostic: Parameters<typeof $node.typescript.formatDiagnostic>[0]) {
+		protected diagnostic_text(diagnostic: Parameters<ReturnType<typeof this.ts>['formatDiagnostic']>[0]) {
 			return this.ts().flattenDiagnosticMessageText(diagnostic.messageText, '\n')
 		}
 
-		protected format_host(): Parameters<typeof $node.typescript.formatDiagnostic>[1] {
+		protected format_host(): Parameters<ReturnType<typeof this.ts>['formatDiagnostic']>[1] {
 			const root = this.root()
 			return {
 				getCurrentDirectory: () => root,

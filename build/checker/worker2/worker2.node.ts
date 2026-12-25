@@ -1,17 +1,5 @@
 namespace $ {
 
-	type $mol_build_checker_worker2_sync = typeof import('typescript7/sync')
-	type $mol_build_checker_worker2_ast = typeof import('typescript7/ast')
-	type $mol_build_checker_worker2_api = InstanceType< $mol_build_checker_worker2_sync['API'] >
-	type $mol_build_checker_worker2_snapshot = ReturnType< $mol_build_checker_worker2_api['createSnapshot'] >
-	type $mol_build_checker_worker2_project = ReturnType< $mol_build_checker_worker2_snapshot['getProjects'] >[ number ]
-	type $mol_build_checker_worker2_program = $mol_build_checker_worker2_project['program']
-	type $mol_build_checker_worker2_config = ReturnType< $mol_build_checker_worker2_api['parseConfigFile'] >
-	type $mol_build_checker_worker2_source_file = NonNullable< ReturnType< $mol_build_checker_worker2_program['getSourceFile'] > >
-	type $mol_build_checker_worker2_node = Parameters< $mol_build_checker_worker2_ast['isIdentifier'] >[ 0 ]
-	type $mol_build_checker_worker2_diagnostic = ReturnType< $mol_build_checker_worker2_program['getSemanticDiagnostics'] >[ number ]
-	type $mol_build_checker_worker2_project_id = import('typescript7/sync').SyntheticProjectId
-
 	export class $mol_build_checker_worker2 extends $mol_object implements $mol_build_checker_shared {
 		root() { return this.worker_data().root ?? '' }
 
@@ -31,21 +19,21 @@ namespace $ {
 		}
 
 		protected ts() {
-			return $node['typescript7/sync'] as $mol_build_checker_worker2_sync
+			return $node['typescript7/sync'] as typeof import('typescript7/sync')
 		}
 
 		protected ast() {
-			return $node['typescript7/ast'] as $mol_build_checker_worker2_ast
+			return $node['typescript7/ast'] as typeof import('typescript7/ast')
 		}
 
-		protected api_cache = undefined as undefined | $mol_build_checker_worker2_api
+		protected api_cache = undefined as undefined | InstanceType< ReturnType<typeof this.ts>['API'] >
 		protected api() {
 			if (this.api_cache) return this.api_cache
 			const ts = this.ts()
 			return this.api_cache = new ts.API({ cwd: this.root() || '.' })
 		}
 
-		protected config_cache = null as null | $mol_build_checker_worker2_config
+		protected config_cache = null as null | ReturnType< InstanceType< ReturnType<typeof this.ts>['API'] >['parseConfigFile'] >
 		protected config() {
 			if (this.config_cache) return this.config_cache
 
@@ -84,7 +72,7 @@ namespace $ {
 
 		protected errors = {} as Record<string, string[]>
 
-		protected snapshot_current = undefined as undefined | $mol_build_checker_worker2_snapshot
+		protected snapshot_current = undefined as undefined | ReturnType< InstanceType< ReturnType<typeof this.ts>['API'] >['createSnapshot'] >
 
 		protected snapshot(changed: readonly string[]) {
 			const compilerOptions = this.config().options
@@ -98,7 +86,7 @@ namespace $ {
 				: prev.update({
 					fileNotifications: { changed: changed as string[] },
 					reconfigurePrograms: ! reconfigure ? undefined : [{
-						id: prev.getProjects()[0].id as $mol_build_checker_worker2_project_id,
+						id: prev.getProjects()[0].id as import('typescript7/sync').SyntheticProjectId,
 						rootFiles: [ ... this.roots ],
 						compilerOptions,
 					}],
@@ -132,12 +120,26 @@ namespace $ {
 			const dependents = new $mol_build_checker_dependents(this.roots, changed)
 			dependents.read = path => program.getSourceFile(path)?.text
 
+			const paths = [] as string[]
 			let path
-			let errors_count = 0
 			while (path = dependents.pick_path()) {
+				paths.push(path)
+
 				const source = program.getSourceFile(path)
 				if (! source) continue
 
+				// Ищем файлы, использующие экспорты проверенного файла.
+				// Старые имена тоже берём, если экспорт переименовали или удалили.
+				const source_old = program_old?.getSourceFile(path)
+				const names = this.export_names(source, source_old)
+
+				// Проверяем зависимые рекурсивно: их зависимые попадут в очередь
+				// на следующей итерации.
+				dependents.add(names)
+			}
+
+			let errors_count = 0
+			for (const path of paths) {
 				delete errors[path]
 
 				for (const diagnostic of program.getSemanticDiagnostics(path)) {
@@ -153,23 +155,6 @@ namespace $ {
 					errors_count++
 					errors[name].push(this.format_diagnostic(diagnostic, program))
 				}
-
-				if (! program_old) continue
-
-				// Сравниваем старый и новый .d.ts: если публичный API файла не изменился,
-				// то из-за него ошибки в других файлах появиться не могли — зависимых не проверяем.
-				const source_old = program_old.getSourceFile(path)
-				const text_old = source_old ? this.declaration_text(program_old, source_old) : ''
-				const text = this.declaration_text(program, source)
-				if (text_old === text) continue
-
-				// .d.ts изменился — ищем файлы, использующие его экспорты.
-				// Старые имена тоже берём, если экспорт переименовали или удалили.
-				const names = this.export_names(source, source_old)
-
-				// Проверяем зависимые рекурсивно: если у них тоже изменится .d.ts,
-				// их зависимые попадут в очередь на следующей итерации.
-				dependents.add(names)
 			}
 
 			snapshot_old?.dispose()
@@ -185,27 +170,14 @@ namespace $ {
 			return { errors }
 		}
 
-		protected declaration_text(
-			program: $mol_build_checker_worker2_program,
-			source: $mol_build_checker_worker2_source_file,
-		) {
-			if (source.isDeclarationFile) return source.text
-
-			for (const [ file_name, output ] of program.getDeclarationEmit([ source.fileName ]).outputFiles) {
-				if (file_name.endsWith('.d.ts')) return output.text
-			}
-
-			return ''
-		}
-
-		protected export_names(...sources: readonly ($mol_build_checker_worker2_source_file | undefined)[]) {
+		protected export_names(...sources: readonly (NonNullable< ReturnType< ReturnType<typeof this.ts>['Program']['prototype']['getSourceFile'] > > | undefined)[]) {
 			const ast = this.ast()
 			const names = new Set<string>()
 
-			const add = (name: $mol_build_checker_worker2_node | undefined) => {
+			const add = (name: Parameters< ReturnType<typeof this.ast>['isIdentifier'] >[0] | undefined) => {
 				if (name && ast.isIdentifier(name)) names.add(name.text)
 			}
-			const visit = (node: $mol_build_checker_worker2_node) => {
+			const visit = (node: Parameters< ReturnType<typeof this.ast>['isIdentifier'] >[0]) => {
 				if (ast.canHaveModifiers(node)) {
 					const exported = node.getModifiers()?.some(mod => mod.kind === ast.SyntaxKind.ExportKeyword)
 					if (exported) {
@@ -231,8 +203,8 @@ namespace $ {
 		}
 
 		protected format_diagnostic(
-			diagnostic: $mol_build_checker_worker2_diagnostic,
-			host: Parameters< $mol_build_checker_worker2_sync['formatDiagnostics'] >[ 1 ],
+			diagnostic: Parameters< ReturnType<typeof this.ts>['formatDiagnostics'] >[0][number],
+			host: Parameters< ReturnType<typeof this.ts>['formatDiagnostics'] >[ 1 ],
 		) {
 			return this.ts().formatDiagnostics([ diagnostic ], host).replace(/\n$/, '')
 		}
