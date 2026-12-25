@@ -59,7 +59,7 @@ namespace $ {
 
 			}
 
-			return this.root().checker().slice(sources)
+			return this.root().checker().slice_make(sources)
 		}
 
 	}

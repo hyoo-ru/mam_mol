@@ -344,7 +344,7 @@ namespace $ {
 				sources.push( node_types )
 			}
 
-			return this.checker().slice(sources)
+			return this.checker().slice_make(sources)
 		}
 
 		@ $mol_mem_key

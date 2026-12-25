@@ -80,34 +80,68 @@ namespace $ {
 
 		}
 
-		readonly path_map = new Map<$mol_file, [ usages: number, version: number | bigint ]>()
+		protected file_usages = new Map<$mol_file, $mol_build_checker_slice_usage>()
 
-		protected path_map_gc_apply() {
+		protected usages_update() {
 			const remote = this.remote()
 
 			const to_remove = [] as string[]
-			for (const [file, [ usages ] ] of this.path_map) {
+			for (const [file, [ usages ] ] of this.file_usages) {
 				if (usages > 0) continue
 				to_remove.push(file.path())
-				this.path_map.delete(file)
+				this.file_usages.delete(file)
 			}
 
 			if (! to_remove.length) return
+
 			$mol_wire_async(remote).remove(to_remove)
 		}
 
-		path_map_gc() {
-			new $mol_after_frame(() => this.path_map_gc_apply())
+		usages_remove(sources: readonly $mol_file[]) {
+			const usages = this.file_usages
+			let changed = false
+			for (const source of sources) {
+				const usage = usages.get(source)
+				if ( ! usage?.[0] ) continue
+				changed = true
+				--usage[0]
+			}
+
+			if (! changed) return
+
+			new $mol_after_frame(() => this.usages_update())
+		}
+
+		state(sources: readonly $mol_file[]) {
+			const changed = [] as string[]
+			const usages = this.file_usages
+
+			for (const source of sources) {
+				const path = source.path()
+				const version = source.version()
+
+				let usage = usages.get(source)
+				if (! usage) usages.set(source, usage = [1, 0])
+				if (usage[1] === version) continue
+				// rec[1] = source.version() // не идемпотентно, recheck - асинхронный
+				changed.push(path)
+			}
+
+			const result = this.remote().recheck(changed)
+
+			if (! changed.length) return result
+
+			for (const source of sources) {
+				const usage = usages.get(source)
+				if (usage) usage[1] = source.version()
+			}
+
+			return result
 		}
 
 		// mem_key будет не экономичен по памяти тут
 		// нельзя перезапускать - сломается счетчик ссылок в slice
-		slice(sources: readonly $mol_file[]) {
-			return this.$.$mol_build_checker_slice.make({
-				sources: $mol_const(sources),
-				host: () => this,
-			})
-		}
+		slice_make(sources: readonly $mol_file[]) { return new this.$.$mol_build_checker_slice(sources, this) }
 
 	}
 }
