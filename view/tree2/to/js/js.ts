@@ -59,7 +59,85 @@ namespace $ {
 		return bind.struct( '()', chain )
 	}
 
-	type Context = { chain?: string[] }
+	type Context = {
+		chain?: string[]
+		parent?: { name: string, receiver: string, member: $mol_tree2, used?: boolean }
+		spread?: boolean
+	}
+
+	function field( node: $mol_tree2, obj: string, key: string ) {
+		return node.struct( '()', [
+			node.struct( obj ),
+			node.struct( '[]', [ node.data( key ) ] ),
+		] )
+	}
+
+	function invoke( node: $mol_tree2, method: $mol_tree2, args: readonly $mol_tree2[] ) {
+		return node.struct( '()', [ method, node.struct( '(,)', args ) ] )
+	}
+
+	function memo( this: $, node: $mol_tree2, host: $mol_tree2, member: $mol_tree2 ) {
+		return invoke(
+			node,
+			node.struct( this.$mol_view_tree2_prop_parts( member ).key ? '$mol_mem_key' : '$mol_mem' ),
+			[ host, node.data( name_of.call( this, member ) ) ],
+		)
+	}
+
+	function call_original( this: $, node: $mol_tree2, parent: NonNullable<Context['parent']> ) {
+		parent.used = true
+		return invoke(
+			node, field( node, parent.name, 'call' ),
+			[ node.struct( parent.receiver ), ... args_of.call( this, parent.member, false ).kids ],
+		)
+	}
+
+	function is_delegate( node: $mol_tree2 ) {
+		const type = node.kids[0]?.type
+		return type === '<=>' || type === '='
+	}
+
+	function body_of( node: $mol_tree2, parts: { next: string }, val: $mol_tree2[], delegate: boolean, arrow = false ) {
+		if( arrow && val.length === 1 && ( ! parts.next || delegate ) ) {
+			return val[0].type === '{,}' ? node.struct( '()', val ) : val[0]
+		}
+		return node.struct( '{;}', [
+			... parts.next && ! delegate ? [
+				node.struct( 'if', [
+					node.struct( '(!==)', [ node.struct( 'next' ), node.struct( 'undefined' ) ] ),
+					node.struct( 'return', [ node.struct( 'next' ) ] ),
+				] ),
+			] : [],
+			... val.slice( 0, -1 ),
+			node.struct( 'return', val.slice( -1 ) ),
+		] )
+	}
+
+	function override( this: $, over: $mol_tree2, obj: string, belt: $mol_tree2_belt<Context>, chain: string[] ) {
+		const over_name = name_of.call( this, over )
+		const parent = { name: over_name, receiver: obj, member: over, used: false }
+		const over_context: Context = {
+			chain: chain,
+			parent,
+		}
+		const over_val = over.hack<Context>( belt, over_context )
+		const body = [] as $mol_tree2[]
+		if( parent.used ) body.push( over.struct( 'const', [ over.struct( over_name ), field( over, obj, over_name ) ] ) )
+		const parts = this.$mol_view_tree2_prop_parts( over )
+		const operator = over.kids[0]?.type
+		const delegate = is_delegate( over )
+		body.push( over.struct( '=', [
+			field( over, obj, over_name ),
+			over.struct( '=>', [
+				params_of.call( this, over ),
+				body_of( over, parts, over_val, delegate, true ),
+			] ),
+		] ) )
+		if( ! delegate && ( parts.next || operator === '^' && over.kids[0].kids.length ) ) {
+			body.push( memo.call( this, over, over.struct( obj ), over ) )
+		}
+		return body
+	}
 	
 	const localized_string = $$.$mol_tree2_from_string(`
 		()
@@ -80,28 +158,38 @@ namespace $ {
 		prop: $mol_tree2
 	) {
 		const { klass, members, addons } = acc
-		const { name, key, next } = this.$mol_view_tree2_prop_parts(prop)
+		const { name, next } = this.$mol_view_tree2_prop_parts(prop)
 
-		const decorate = ()=> {
-			return prop.struct( '()', [
-				prop.struct( key ? '$mol_mem_key' : '$mol_mem' ),
-				prop.struct( '(,)', [
-					prop.struct( '()', [
-						klass.struct( '$' ),
-						prop.struct( '[]', [
-							klass.data( klass.type ),
-						] ),
-						prop.struct( '[]', [
-							prop.data( 'prototype' ),
-						] ),
-					] ),
-					prop.data( name ),
-				] ),
-			] )
-		}
+		const super_call = ( node: $mol_tree2 ) => node.struct( '()', [
+			node.struct( 'super' ),
+			node.struct( '[]', [ node.data( name ) ] ),
+			args_of.call( this, prop, false ),
+		] )
+
+		const decorate = () => memo.call( this, prop, prop.struct( '()', [
+			klass.struct( '$' ),
+			prop.struct( '[]', [ klass.data( klass.type ) ] ),
+			prop.struct( '[]', [ prop.data( 'prototype' ) ] ),
+		] ), prop )
 		const op = prop.kids[0]
-		const is_delegate = op?.type === '<=>' || op?.type === '='
-		if( ! is_delegate && next ) addons.push( decorate() )
+		if( ! is_delegate( prop ) && ( next || op?.type === '^' && op.kids.length ) ) addons.push( decorate() )
+
+		const extend = ( super_op: $mol_tree2, belt: $mol_tree2_belt<Context>, context: Context ) => {
+			const chain = context.chain ?? []
+			const obj = [ 'obj', name, ...chain ].join( '_' )
+			const parent_call = context.parent
+				? call_original.call( this, super_op, context.parent )
+				: super_call( super_op )
+
+			const body = [ super_op.struct( 'const', [ super_op.struct( obj ), parent_call ] ) ]
+			for( const over of super_op.kids ) {
+				if( over.kids[0]?.type === '=>' ) continue
+				const over_name = name_of.call( this, over )
+				body.push( ... override.call( this, over, obj, belt, [ ...chain, over_name ] ) )
+			}
+
+			return [ ...body, super_op.struct( obj ) ]
+		}
 		
 		const val = prop.hack<Context>({
 			
@@ -119,8 +207,20 @@ namespace $ {
 			
 			'=>': bind => [],
 			
-			'^': ( ref, belt, context )=> [
-				ref.struct( '...', [
+			'^': ( ref, belt, context )=> {
+				if( ref.kids.length && ! context.spread && ref.kids[0].kids.length ) {
+					return extend( ref, belt, context )
+				}
+				if( context.parent ) {
+					const value = ref.kids.length
+						? invoke( ref, field( ref, 'this', name_of.call( this, ref.kids[0] ) ), args_of.call( this, ref.kids[0] ).kids )
+						: call_original.call( this, ref, context.parent )
+					return [ context.spread ? ref.struct( '...', [ value ] ) : value ]
+				}
+				if( ! ref.kids.length && ! context.chain && ! context.spread ) {
+					return [ super_call( ref ) ]
+				}
+				return [ ref.struct( '...', [
 					
 					// prop ^ foo
 					ref.kids[0]?.type
@@ -150,8 +250,8 @@ namespace $ {
 						ref.struct( '(,)' )
 					] ),
 					
-				] ),
-			],
+				] ) ]
+			},
 
 			'=': bind => [ bind.struct( '()', [
 				bind.struct( 'this' ),
@@ -169,7 +269,7 @@ namespace $ {
 						input.struct('{,}',
 							input.kids.map( field => {
 								
-								if( field.type === '^' ) return field.list([ field ]).hack( belt, context )[0]
+								if( field.type === '^' ) return field.list([ field ]).hack( belt, { ...context, spread: true } )[0]
 								const field_name = (field.type || field.value).replace(/\?\w*$/, '')
 
 								return field.struct( ':', [
@@ -188,7 +288,7 @@ namespace $ {
 				}
 				
 				if( input.type[0] === '/' ) return [
-					input.struct( '[,]', input.hack( belt, context ) ),
+					input.struct( '[,]', input.hack( belt, { ...context, spread: true } ) ),
 				]
 				if( input.type && $mol_tree2_js_is_number(input.type) ) return [
 					input
@@ -211,9 +311,14 @@ namespace $ {
 
 						const over_name = name_of.call(this, over )
 
+						if( bind.type === '^' && bind.kids.length ) {
+							overrides.push( ... override.call( this, over, 'obj', belt, [ over_name ] ) )
+							continue
+						}
+
 						const body = [
 							args_of.call(this, over ),
-							over.struct( '()', over.hack( belt, { chain: [ over.type ] } )),
+							over.struct( '()', over.hack( belt, { chain: [ over_name ] } )),
 						]
 
 						overrides.push(
@@ -259,21 +364,7 @@ namespace $ {
 			prop.struct( '.', [
 				prop.data( name ),
 				params_of.call(this, prop ),
-				prop.struct( '{;}', [
-					... next && ! is_delegate ? [
-						prop.struct( 'if', [
-							prop.struct( '(!==)', [
-								prop.struct( 'next' ),
-								prop.struct( 'undefined' ),
-							] ),
-							prop.struct( 'return', [
-								prop.struct( 'next' ),
-							] ),
-						] ),
-					] : [],
-					... val.slice( 0, -1 ),
-					prop.struct( 'return', val.slice( -1 ) ),
-				] ),
+				body_of( prop, { next }, val, is_delegate( prop ) ),
 			] )
 		)
 

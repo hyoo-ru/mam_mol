@@ -42,10 +42,10 @@ namespace $ {
 		
 	}
 
-	function return_type(this: $, klass: $mol_tree2, input: $mol_tree2) {
+	function return_type(this: $, klass: readonly $mol_tree2[], input: $mol_tree2) {
 		return [
 			input.data( 'ReturnType< ' ),
-			klass,
+			...klass,
 			input.data( '[\'' ),
 			name_of.call(this,  input ),
 			input.data( '\'] >' ),
@@ -112,9 +112,26 @@ namespace $ {
 			let assert_count = 0
 			const parent = this.$mol_view_tree2_child(klass)
 			const props = this.$mol_view_tree2_class_props(klass)
-			const aliases = [] as $mol_tree2[]
-			const context = { klass: parent, prop: null as null | $mol_tree2 }
+			const main = klass.data( klass.type )
+			const context = { klass: [ parent.data( parent.type ) ] as readonly $mol_tree2[], prop: null as null | $mol_tree2 }
 			const klass_name = klass.type.slice(1)
+			const enforce_children = (
+				children: readonly $mol_tree2[],
+				host: readonly $mol_tree2[],
+				alias: ( name: string ) => string,
+				infer: ( child: $mol_tree2 ) => readonly $mol_tree2[],
+			) => {
+				for( const child of children ) {
+					if( this.$mol_view_tree2_child( child ).type === '=>' ) continue
+					const inferred = infer( child )
+					types.push( type_enforce.call(
+						this,
+						child.data( alias( name_of.call( this, child ).value ) ),
+						inferred,
+						return_type.call( this, host, child ),
+					) )
+				}
+			}
 			types.push(
 				klass.struct( 'line', [
 					klass.data( 'export class ' ),
@@ -140,22 +157,41 @@ namespace $ {
 						
 						'@': ( locale, belt )=> locale.hack( belt ),
 						
-						'<=>': (input) => return_type.call(this, klass.data( klass.type ), this.$mol_view_tree2_child(input)),
-						'<=': (input) => return_type.call(this, klass.data( klass.type ), this.$mol_view_tree2_child(input)),
+						'<=>': (input) => return_type.call(this, [ main ], this.$mol_view_tree2_child(input)),
+						'<=': (input) => return_type.call(this, [ main ], this.$mol_view_tree2_child(input)),
 						'=>': () => [],
 
 						'^': (input, belt, context) => {
-							const host = input.kids.length ? klass : context.klass
+							const fallback = context.prop ?? prop
+							const member = input.kids[0] ?? fallback
+							if( input.kids[0]?.kids.length ) {
+								const result = return_type.call(this, context.klass, fallback)
+								enforce_children(
+									input.kids, result,
+									name => `${klass.type}_${name}__${++assert_count}`,
+									over => over.hack( belt, { klass: result, prop: over } ),
+								)
+								return result
+							}
 							return return_type.call(
 								this,
-								host.data(host.type),
-								input.kids.length ? input.kids[0] : ( context.prop ?? prop )
+								input.kids.length ? [ main ] : context.klass,
+								member
 							)
 						},
 
 						'=': (input) => {
 							const left = input.kids[0]
 							const right = left.kids[0]
+							if( right.kids.length ) {
+								let host = [ main ]
+								let member = left
+								while( member.kids.length ) {
+									host = return_type.call( this, host, member )
+									member = member.kids[0]
+								}
+								return return_type.call( this, host, member )
+							}
 
 							const left_parts = this.$mol_view_tree2_prop_parts(left)
 							const right_parts = this.$mol_view_tree2_prop_parts(right)
@@ -171,11 +207,10 @@ namespace $ {
 										right_parts[conflict]} at ${right.span}`)
 							}
 
-							const main = klass.data(klass.type)
 							const prop_parts = this.$mol_view_tree2_prop_parts(prop)
 							const method = prop.data(`${ klass.type }_${prop_parts.name}`)
 							const second_main = left_parts.key || left_parts.next ? main : left.struct('line',
-								return_type.call(this, main, left)
+								return_type.call(this, [ main ], left)
 							)
 							const second_key = left_parts.next || left_parts.key ? left : right
 
@@ -199,9 +234,7 @@ namespace $ {
 
 							return return_type.call(
 								this,
-								left.struct('line',
-									return_type.call(this, main, left)
-								),
+								return_type.call(this, [ main ], left),
 								name_of.call(this, right),
 							)
 						},
@@ -323,26 +356,11 @@ namespace $ {
 										),
 									)
 									
-								} else for( const over of input.kids ) {
-									
-									const name = name_of.call(this,  over )
-									const bind = this.$mol_view_tree2_child(over)
-									
-									if( bind.type === '=>' ) continue
-										
-									types.push(
-										type_enforce.call(
-											this,
-											over.data(`${ input.type }__${ name.value }_${klass_name}_${++assert_count}`),
-											over.hack( belt, { ... context, klass: input, prop: over } ),
-											return_type.call(
-												this,
-												input.data( input.type ),
-												over,
-											),
-										)
-									)
-								}
+								} else enforce_children(
+									input.kids, [ input.data( input.type ) ],
+									name => [ input.type + "__" + name, klass_name, ++assert_count ].join( "_" ),
+									over => over.hack( belt, { ...context, klass: [ input.data( input.type ) ], prop: over } ),
+								)
 								return [
 									input.data( input.type ),
 								]
@@ -366,7 +384,6 @@ namespace $ {
 					] )
 					
 				} ).filter($mol_guard_defined),
-				... aliases,
 				klass.data( '}' ),
 				descr.data(''),
 			)
