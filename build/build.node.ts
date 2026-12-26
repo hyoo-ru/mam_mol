@@ -23,14 +23,13 @@ namespace $ {
 		protected lsp() {
 			return this.$.$mol_ts_lsp.make({
 				root: () => this.root().path(),
-				reverse_deps: file => this.reverse_deps(file)
+				reverse_deps_enrich: (changed, deps) => this.reverse_deps_enrich(changed, deps)
 			})
 		}
 
-		reverse_deps(file: $mol_file) {
-			const result = [] as $mol_file[]
-			const deps = this.dependencies([ file.path() ])
-			return result
+		reverse_deps_enrich(changed: readonly $mol_file[], deps: Map<$mol_file, $mol_ts_diag>): $mol_file[] {
+			// надо обогащатть files reverse-зависимостями
+			return []
 		}
 
 		@ $mol_mem

@@ -322,19 +322,23 @@ namespace $ {
 			this.remove_frame ??= new $mol_after_frame(() => this.snap_ver(null))
 		}
 
-		reverse_deps(file: $mol_file) {
+		// перебивается и обогощает files их reverse deps-ами рекурсивно
+		// может быть псевдосинхронным
+		reverse_deps_enrich(changed: readonly $mol_file[], diags: typeof this.diags): $mol_file[] {
 			// @todo
-			return [] as readonly $mol_file[]
-		}
+			return []
+ 		}
 
 		protected async diag_task() {
 			const diags = this.diags
-			const changed_with_rdeps = new Set<$mol_file>
-			const changes = [] as Change[]
+			let changed_files = [] as $mol_file[]
 
+			let cache_entries_count = 0
 			for (const diag of diags.values()) {
 				const file = diag.file
 				const current_version = file.version()
+				cache_entries_count++
+				diag.need_rdeps = true
 				if (diag.usages <= 0) {
 					diags.delete(file)
 					this.error_diags.delete(diag)
@@ -343,15 +347,21 @@ namespace $ {
 
 				if (diag.version === current_version) continue
 
-				changes.push({
-					uri: file_uri(file.path()),
-					type: Change_type.changed
-				})
-				changed_with_rdeps.add(file)
-				for (const dep of this.reverse_deps(file)) changed_with_rdeps.add(dep)
+				diag.need_rdeps = false
+				changed_files.push(file)
 			}
 
-			changes.length && this.send('workspace/didChangeWatchedFiles', { changes })
+			changed_files.length && this.send('workspace/didChangeWatchedFiles', { changes: changed_files.map(file => ({
+				uri: file_uri(file.path()),
+				type: Change_type.changed
+			})) })
+
+			// запрашивать textDocument/diagnostic для всех файлов дорого (2к файлов: 4с на ts7)
+			// если все файлы поменялись (changed_files.size === cache_entries_count), диагностику надо запрашивать для всех
+			// если часть поменялась - нужно запросить textDocument/diagnostic у поменявшихся и зависимых от них прямо или косвенно
+			if (changed_files.length && changed_files.length !== cache_entries_count) {
+				changed_files = await $mol_wire_async(this).reverse_deps_enrich(changed_files, diags)
+			}
 
 			const request = ([uri, previousResultId]: [string, string | undefined]) => this.request_async(
 				'textDocument/diagnostic',
@@ -362,7 +372,7 @@ namespace $ {
 
 			let batch = [] as [uri: string, result_id: string | undefined][]
 
-			for (const file of changed_with_rdeps) {
+			for (const file of changed_files) {
 
 				batch.push([
 					file_uri(file.path()),
@@ -378,7 +388,7 @@ namespace $ {
 
 			let index = 0
 
-			for (const file of changed_with_rdeps) {
+			for (const file of changed_files) {
 				const diag = diags.get(file)
 				if (! diag ) throw new Error('LSP diags not found for file', { cause: { file } })
 				diag.version = file.version()

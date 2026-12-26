@@ -38,6 +38,8 @@ namespace $ {
 			public version: number | bigint = file.version()
 		) { super() }
 
+		need_rdeps = false
+
 		@ $mol_mem
 		formatted() {
 			const name = this.file.path()
