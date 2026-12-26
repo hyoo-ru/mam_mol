@@ -23,69 +23,7 @@ namespace $ {
 		protected lsp() {
 			return this.$.$mol_ts_lsp.make({
 				root: () => this.root().path(),
-				reverse_deps_enrich: (changed, deps) => this.reverse_deps_enrich(changed, deps)
 			})
-		}
-
-		reverse_deps_enrich(changed: readonly $mol_file[], deps: Map<$mol_file, $mol_ts_diag>): $mol_file[] {
-
-			const result = [ ... changed ]
-			const queue = [ ... changed ]
-
-			while (queue.length) {
-				const file = queue.shift()!
-				const names = this.reverse_deps_exports(file.text())
-				if (! names.size) continue
-
-				const pattern = new RegExp(
-					`(?:^|[^\\w$])(?:${ [ ... names ].map(name => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') })(?![\\w$])`
-				)
-
-				for (const [ candidate, diag ] of deps) {
-					if (! diag.need_rdeps) continue
-					if (! pattern.test(candidate.text())) continue
-
-					diag.need_rdeps = false
-					result.push(candidate)
-					queue.push(candidate)
-				}
-			}
-
-			return result
-		}
-
-		protected reverse_deps_exports(source: string): Set< string > {
-			const names = new Set< string >()
-
-			// Comments may contain code examples, so they must not be treated as exported declarations.
-			const code = source
-				.replace( /\/\*[\s\S]*?\*\//g , '' )
-				.replace( /\/\/.*$/gm , '' )
-
-			const add = ( name: string | undefined ) => {
-				if (name) names.add(name)
-			}
-
-			const declaration = /\bexport\s+(?:declare\s+)?(?:(?:abstract|async)\s+)*(?:class|interface|type|function|enum|namespace|module)\s+([A-Za-z_$][\w$]*)/g
-			const const_enum = /\bexport\s+(?:declare\s+)?const\s+enum\s+([A-Za-z_$][\w$]*)/g
-			const variable = /\bexport\s+(?:declare\s+)?(?:const|let|var)\s+(?!enum\b)([A-Za-z_$][\w$]*)/g
-			const default_export = /\bexport\s+default\s+(?:(?:abstract|async)\s+)*(?:class|function)\s+([A-Za-z_$][\w$]*)/g
-			const star_export = /\bexport\s+\*\s+as\s+([A-Za-z_$][\w$]*)/g
-
-			for (const pattern of [ declaration, const_enum, variable, default_export, star_export ]) {
-				for (const match of code.matchAll(pattern)) add(match[1])
-			}
-
-			const named_export = /\bexport\s+(?:type\s+)?\{([^}]*)\}/g
-			for (const match of code.matchAll(named_export)) {
-				for (const item of match[1].split(',')) {
-					const parts = item.trim().replace( /^type\s+/ , '' ).split(/\s+as\s+/)
-					const name = parts[parts.length - 1]?.trim()
-					if (name && /^[A-Za-z_$][\w$]*$/.test(name) && name !== 'default') add(name)
-				}
-			}
-
-			return names
 		}
 
 		@ $mol_mem

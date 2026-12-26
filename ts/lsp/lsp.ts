@@ -322,18 +322,56 @@ namespace $ {
 			this.remove_frame ??= new $mol_after_frame(() => this.snap_ver(null))
 		}
 
-		// перебивается и обогощает files их reverse deps-ами рекурсивно
+		exports(file: $mol_file) {
+			return $mol_ts_exports(file.text())
+		}
+
+		// обогащает changed их прямыми и косвенными reverse deps-ами
 		// может быть псевдосинхронным
-		reverse_deps_enrich(changed: readonly $mol_file[], diags: typeof this.diags): $mol_file[] {
-			// @todo
-			return []
- 		}
+		//
+		// Перебор всех diags внутри цикла выгоден для обычного профиля работы в VSCode:
+		// программист обычно меняет один файл, поэтому один changed даёт ~N дешёвых сканов
+		// текста (порядка микросекунд на файл), а полный перезапрос diagnostic стоил бы
+		// миллисекунды на каждый файл. Для массовых изменений diag_task заранее
+		// переключается на полный перезапрос, не вызывая reverse_deps_enrich.
+		reverse_deps_enrich(changed: $mol_file[]): null {
+			const diags = this.diags
+
+			// changed расширяем на месте: найденные зависимости дописываются в конец
+			// и тоже попадают в обход, чтобы найти косвенные reverse deps
+			let index = 0
+			while (index < changed.length) {
+				const file = changed[index++]
+				const names = this.exports(file)
+				if (! names.size) continue
+
+				// ищем среди всех diag-ов файлы, которые ссылаются на экспорты file
+				for (const [ dependant, diag ] of diags) {
+					// need_rdeps=false значит, что файл уже добавлен или изначально изменён
+					// так же защищает от повторной обработки циклов
+					if (! diag.need_rdeps) continue
+					if (dependant === file) continue
+
+					// ищем идентификаторы из exports, чтобы не словить совпадение по подстроке
+					for (const match of dependant.text().matchAll( /[$A-Za-z_][\w$]*/g )) {
+						if (! names.has(match[0])) continue
+
+						diag.need_rdeps = false
+						changed.push(dependant)
+						break
+					}
+				}
+			}
+
+			return null
+		}
 
 		protected async diag_task() {
 			const diags = this.diags
 			let changed_files = [] as $mol_file[]
 
 			let cache_entries_count = 0
+
 			for (const diag of diags.values()) {
 				const file = diag.file
 				const current_version = file.version()
@@ -360,7 +398,15 @@ namespace $ {
 			// если все файлы поменялись (changed_files.size === cache_entries_count), диагностику надо запрашивать для всех
 			// если часть поменялась - нужно запросить textDocument/diagnostic у поменявшихся и зависимых от них прямо или косвенно
 			if (changed_files.length && changed_files.length !== cache_entries_count) {
-				changed_files = await $mol_wire_async(this).reverse_deps_enrich(changed_files, diags)
+
+				// reverse_deps_enrich в худшем случае сканирует ~changed_files * (diags - changed_files) файлов,
+				// а пропуск enrichment добавляет ~diags - changed_files запросов textDocument/diagnostic
+				// если changed_files больше ~10% diags (для 1к файлов это ~100 changed), полный перезапрос выгоднее
+				if (changed_files.length * 10 > diags.size) {
+					changed_files = [ ...diags.keys() ]
+				} else {
+					await $mol_wire_async(this).reverse_deps_enrich(changed_files)
+				}
 			}
 
 			const request = ([uri, previousResultId]: [string, string | undefined]) => this.request_async(
