@@ -2,8 +2,6 @@ namespace $ {
 	
 	if ( $mol_rpc_worker.is_main() ) {
 		setTimeout( ()=> $mol_wire_async( $mol_build ).start( process.argv.slice( 2 ) ) )
-	} else {
-		new $mol_wire_atom( '$mol_build_checker', ()=> $.$mol_one.$mol_build_checker_worker2.start() ).fresh()
 	}
 
 	export class $mol_build extends $mol_object {
@@ -22,10 +20,17 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		protected checker() {
-			return this.$.$mol_build_checker_host.make({
+		protected lsp() {
+			return this.$.$mol_ts_lsp.make({
 				root: () => this.root().path(),
+				reverse_deps: file => this.reverse_deps(file)
 			})
+		}
+
+		reverse_deps(file: $mol_file) {
+			const result = [] as $mol_file[]
+			const deps = this.dependencies([ file.path() ])
+			return result
 		}
 
 		@ $mol_mem
@@ -344,7 +349,7 @@ namespace $ {
 				sources.push( node_types )
 			}
 
-			return this.checker().slice_make(sources)
+			return this.lsp().slice_make(sources)
 		}
 
 		@ $mol_mem_key
@@ -674,11 +679,17 @@ namespace $ {
 
 			const errors = []
 			const contents = []
-			for (const src of sources) {
-				if( bundle === 'node' && /node_modules\//.test( src.relate( this.root() ) ) ) continue
 
+			const root = this.root()
+			const filtered = bundle !== 'node' ? sources : sources.filter( src => /node_modules\//.test( src.relate( root ) ))
+			const transpiled = this.lsp().transpile(filtered)
+
+			for (let i = 0; i < transpiled.length; i++) {
+				const src = filtered[i]
+				const content = transpiled[i]
 				try {
-					contents.push({ src, content: this.checker().transpiled( src ) })
+					content.map // maybe proxy with error
+					contents.push({ src, content })
 				} catch( error ) {
 					if( $mol_promise_like( error ) ) $mol_fail_hidden( error )
 					errors.push( error as Error )
@@ -759,15 +770,13 @@ namespace $ {
 
 			const slice = this.checker_slice({ path , exclude: exclude_ext , bundle })
 
-			const changes = slice?.state()
-
-			const errors = Object.values(changes?.errors ?? {}).flatMap(error_message => error_message.map(m => new Error( m ))) ?? []
+			const errors = slice.diag()
 
 			this.logBundle( target , Date.now() - start )
 			
 			if( errors.length ) {
-				const messages = errors.map( e => '  ' + e.message ).join( '\n' )
-				const error = new $mol_error_mix( `Audit fail ${ pack.relate() }\n${ messages }`, {}, ... errors )
+				const messages = errors.map( e => '  ' + e.toString() ).join( '\n' )
+				const error = new $mol_error_mix( `Audit fail ${ pack.relate() }\n${ messages }`, errors )
 				target.text( `console.error(${ JSON.stringify( error.stack ) })` )
 				$mol_fail_hidden( error )
 			}
@@ -807,14 +816,11 @@ namespace $ {
 			if( sources.length === 0 ) return null
 			
 			const errors = [] as Error[]
-			const checker = this.checker()
-			for (const src of sourcesTest) {
-				if( bundle === 'node' && /node_modules\//.test( src.relate( root ) ) ) {
-					continue
-				}
+			const filtered = bundle !== 'node' ? sourcesTest : sourcesTest.filter( src => /node_modules\//.test( src.relate( root ) ))
+			const transpiled = this.lsp().transpile(filtered)
 
+			for (const content of transpiled) {
 				try {
-					const content = checker.transpiled( src )
 					concater.add( content.text, '', content.map)
 				} catch( error ) {
 					if ($mol_fail_catch(error)) errors.push( error as Error)

@@ -12,7 +12,7 @@ namespace $ {
 
 			const checker_slice = this.ts_paths( slice )
 
-			const changes = checker_slice.state()
+			const changes = checker_slice.diag()
 			
 			for( const src of checker_slice.sources() ) {
 				const path = src.path()

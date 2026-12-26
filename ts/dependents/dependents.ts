@@ -25,7 +25,7 @@ namespace $ {
 	 * // Вход:
 	 * // exports = new Set([ '$mol_a', 'foo' ])
 	 * // roots = new Set([ '/app/a.ts', '/app/b.ts', '/app/c.ts', '/app/d.ts' ])
-	 * // deps = new $mol_build_checker_dependents( roots, [ '/app/a.ts' ] )
+	 * // deps = new $mol_ts_dependents( roots, [ '/app/a.ts' ] )
 	 * // deps.read = path => fs.readFileSync( path, 'utf8' )
 	 * // deps.add( exports )
 	 * // deps.pick_path() // '/app/a.ts'
@@ -41,7 +41,7 @@ namespace $ {
 	 *
 	 * Файлы из checked пропускаются, отсутствующие на диске — тоже.
 	 */
-	export class $mol_build_checker_dependents extends $mol_object {
+	export class $mol_ts_dependents extends $mol_object {
 
 		constructor(
 			protected roots: ReadonlySet<string>,

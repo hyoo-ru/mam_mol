@@ -167,7 +167,7 @@ namespace $ {
 
 		@ $mol_mem
 		checker() {
-			return this.$.$mol_build_checker_host.make({
+			return this.$.$mol_ts_host.make({
 				root: () => this.dir().path(),
 			})
 		}

@@ -4,7 +4,7 @@ namespace $ {
 
 	export function $mol_build2_start() {
 
-		if ( $.$mol_one.$mol_build_checker_worker.started('$mol_build2_start_checker') ) return
+		if ( $.$mol_one.$mol_ts_worker.started('$mol_build2_start_checker') ) return
 
 		try {
 

@@ -219,8 +219,8 @@ namespace $ {
 			// может ли t1 === t2?
 			// может, не доверяем mtime (modified), смена содержимого каталога или файла != смена mtime
 			// разрешение у mtime: exfat - 10ms, fat32 - 2s, hfs+, ext3 - 1s
-
-			if (! prev ) return next
+			// если удалили файл и modified стал 0 - сбрасываем версию на 0, так проще определять есть файл или нет
+			if (! prev || ! next) return next
 			if (prev < next) return next
 
 			// если mtime не поменялся и мы не ресетим - возвращаем mtime version
@@ -234,7 +234,7 @@ namespace $ {
 			return Date.now()
 		}
 
-		reset() {
+		protected reset() {
 			try { this.version(null) } catch (error) {
 				if ($mol_promise_like(error)) $mol_fail_hidden(error)
 				$mol_fail_log(error)
