@@ -161,9 +161,13 @@ namespace $ {
 		// O(K * N * T_max) (в среднем O(K * N * T_avg));
 		// частый случай одного changed без зависимостей — O(N * T_avg).
 		// Память: O(N) для changed в худшем случае + кэш exports в diag-ах.
+		//
+		// Если замыкание разрастается больше max_changed_diags, обход прерывается:
+		// дальнейшие итерации всё равно дадут почти все diag-и, но каждая из них
+		// стоит O(N * T_avg), что уже дороже полного перезапроса диагностики.
 		reverse_deps_enrich(changed: $mol_ts_diag[]): null {
 			const diags = this.diags
-
+			const max_changed_diags = this.max_changed_diags()
 			// changed расширяем на месте: найденные зависимости дописываются в конец
 			// и тоже попадают в обход, чтобы найти косвенные reverse deps
 			let index = 0
@@ -194,6 +198,16 @@ namespace $ {
 
 						diag.need_rdeps = false
 						changed.push(diag)
+
+						if (changed.length > max_changed_diags) {
+							// кэш exports для уже набранных changed нужно обновить до замены
+							// массива, иначе на следующем запуске останется устаревшее состояние
+							for (const item of changed) item.exports = this.exports(item.file)
+							changed.length = 0
+							for (const item of diags.values()) changed.push(item)
+							return null
+						}
+
 						break
 					}
 				}
@@ -205,6 +219,10 @@ namespace $ {
 
 			return null
 		}
+
+		// после этого числа изменённых diag-ов дешевле перепроверить все,
+		// чем продолжать enrichment и запрашивать диагностику по частям
+		max_changed_diags() { return 300 }
 
 		protected async diag_task() {
 			this.$.$mol_log3_come({
@@ -235,10 +253,6 @@ namespace $ {
 				}
 				if (diag.version === current_version) continue
 
-				if (diag.file.path().includes('window')) {
-					console.log('!!!!!!!!!!', diag.file.path())
-				}
-
 				diag.need_rdeps = false
 				changed_diags.push(diag)
 
@@ -262,9 +276,8 @@ namespace $ {
 			// медиана 0, p90 5, p99 39; хабы — $mol_object (~356), $mol_mem (~270),
 			// $mol_assert (~175); у экспортирующих медиана транзитивного замыкания ~4,
 			// p90 ~100, максимум ~790, глубина цепочек до 8 (p90 — 6).
-			const max_changed_diags = 100
 			let changed: MapIterator<$mol_ts_diag> | readonly $mol_ts_diag[] = changed_diags
-			if (changed_diags.length > max_changed_diags) {
+			if (changed_diags.length > this.max_changed_diags()) {
 				// все diag-и будут перепроверены, поэтому старые exports уже не нужны;
 				// обновляем их только у изменившихся файлов, чтобы кэш был актуален для следующего запуска
 				for (const diag of changed_diags) diag.exports = this.exports(diag.file)
@@ -285,12 +298,6 @@ namespace $ {
 				})
 			}
 
-			this.$.$mol_log3_come({
-				place: `${this}.diag_task()`,
-				message: 'diagnostic',
-				duration: `${Date.now() - started}ms`,
-			})
-
 			const request = (diag: $mol_ts_diag) => process.request_async(
 				'textDocument/diagnostic',
 				{ textDocument: { uri: diag.uri() }, previousResultId: diag.result_id }
@@ -298,9 +305,11 @@ namespace $ {
 
 			let batch = [] as $mol_ts_diag[]
 
+			let diagnozed = 0
 			const flush = async () => {
 				const patches = await Promise.all(batch.map(request))
 				for (let i = 0; i < batch.length; i++) {
+					diagnozed++
 					const diag = batch[i]
 					const patch = patches[i]
 
@@ -330,8 +339,8 @@ namespace $ {
 				duration: `${Date.now() - started}ms`,
 				all: diags.size,
 				removed,
-				didChangeWatchedFiles: changes.length,
-				diagnostic: changed_diags.length,
+				updated: changes.length,
+				diagnozed
 			})
 
 			return null
