@@ -92,6 +92,7 @@ namespace $ {
 
 		@ $mol_mem
 		protected snap_ver(reset?: null): number {
+			this.$.$mol_file.absolute(this.ts_config_path()).text() // watched, перечитываем при изменении
 			return 1 + ($mol_wire_probe(() => this.snap_ver()) ?? -1)
 		}
 
@@ -268,12 +269,12 @@ namespace $ {
 
 				const uri = this.ts_config_uri()
 				const root = this.$.$mol_file.relative(this.root())
-				const config = await $mol_wire_async(this).config(null)
+				const config = diags.size === 0 ? null : await $mol_wire_async(this).config()
 				// diags — это файлы слайса, а не проекта TS: в них могут попасть файлы вне tsconfig
 				// (например mam.ts и mam.d.ts). Если включить их в overlay files, tsc начнёт
 				// считать их корневыми и упадёт с дублями объявлений, поэтому пересекаем
 				// состав слайса с исходным списком файлов проекта.
-				const known = new Set<string>(config.fileNames)
+				const known = new Set<string>(config?.fileNames)
 				const files = [] as string[]
 
 				for (const file of diags.keys()) {
@@ -284,7 +285,7 @@ namespace $ {
 				if (files.length === 0 && this.config_version) {
 					process.notify('textDocument/didClose', { textDocument: { uri } })
 					this.config_version = 0
-				} else if (files.length) {
+				} else if (files.length && config) {
 					const text = JSON.stringify({ ... config.raw ?? { compilerOptions: config.options }, include: undefined, exclude: undefined, files })
 					const version = ++ this.config_version
 					if (version <= 1) process.notify('textDocument/didOpen', { textDocument: { uri, version, languageId: 'json', text } })
@@ -470,10 +471,9 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		config(reset?: null) {
-			const path = this.ts_config_path()
-			this.$.$mol_file.absolute(path).text() // watched, перечитываем при изменении
-			const parsed = this.api().parseConfigFile(path)
+		config() {
+			this.snap_ver()
+			const parsed = this.api().parseConfigFile(this.ts_config_path())
 			if (parsed.errors.length) {
 				const cause = parsed.errors.map(diag => this.$.$mol_ts_diag_item_from_ts(diag))
 				const message = cause.map(( item, i ) => this.$.$mol_ts_diag_format(parsed.errors[i].fileName ?? '', item)).join('\n')
