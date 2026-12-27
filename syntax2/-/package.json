@@ -1,6 +1,6 @@
 {
   "name": "mol_syntax2",
-  "version": "0.0.20261226140440",
+  "version": "0.0.20261227142145",
   "exports": {
     "node": {
       "import": "./node.mjs",

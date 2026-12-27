@@ -1,6 +1,6 @@
 {
   "name": "mol_plot_all",
-  "version": "0.0.20261226140406",
+  "version": "0.0.20261227142114",
   "exports": {
     "node": {
       "import": "./node.mjs",
