@@ -11,166 +11,22 @@ namespace $ {
 		type: Change_type
 	}
 
-	type Message = {
-		jsonrpc?: string
-		id?: number | string
-		method?: string
-		params?: unknown
-		result?: unknown
-		error?: {
-			code?: number
-			message?: string
-		}
-	}
-
 	/**
-	 * Долгоживущий LSP-процесс TypeScript 7.
-	 *
-	 * Запускает `tsc --lsp --stdio`, проходит LSP-инициализацию,
-	 * запрашивает `custom/initializeAPISession` и отдаёт путь к API-пайпу.
-	 * По этому пайпу воркер подключается к тому же процессу через `API.fromLSPConnection`.
-	 *
-	 * @example
-	 * const lsp = this.$.$mol_ts_lsp.make({ root: () => '/app' })
-	 * const pipe = lsp.pipe() // '/tmp/typescript-api-123/socket'
+	 * LSP-клиент TypeScript 7 поверх долгоживущего процесса.
 	 */
 	export class $mol_ts_lsp extends $mol_object implements $mol_ts_slice_host {
 
 		root() { return '.' }
 
-		protected buffer: Buffer = Buffer.alloc(0)
-		protected next_id = 1
-
-		protected pending = new Map< number, $mol_promise<unknown>>()
-
-		tsc_path() {
-			return this.$.$mol_file.absolute(this.root()).resolve('node_modules/typescript7/bin/tsc').path()
-		}
-
 		@ $mol_mem
-		protected restarts(reset?: null): number {
-			return 1 + ($mol_wire_probe(() => this.restarts()) ?? -1)
+		protected process() {
+			return this.$.$mol_ts_process.make({
+				root: () => this.root(),
+				message_result: message => this.message_result(message),
+			})
 		}
 
-		protected restart_timer: null | ReturnType<typeof setTimeout> = null
-
-		override destructor() {
-			this.restart_timer && clearTimeout(this.restart_timer)
-		}
-
-		exec_path() {
-			return process.execPath
-		}
-
-		@ $mol_mem
-		protected process(reset?: null) {
-			this.restarts()
-			const root = this.root()
-			const bin = this.tsc_path()
-
-			const args = [ bin, '--lsp', '--stdio' ]
-
-			const log_object = {
-				place: `${this}.process()`,
-				message: 'Run',
-				args,
-				root ,
-			}
-			
-			this.$.$mol_log3_rise(log_object)
-
-			const sub = this.$.$mol_run_spawn(
-				this.exec_path(),
-				args,
-				{
-					cwd: root,
-					env: this.$.$mol_env(),
-					stdio: [ 'pipe', 'pipe', 'inherit' ],
-				},
-			)
-
-			if (!sub.stdin || !sub.stdout) {
-				sub.kill('SIGKILL')
-				throw new Error('LSP stdio unavailable', { cause: { bin, root } })
-			}
-
-			const destructor = () => {
-				this.fail()
-				sub.stdin?.end()
-				sub.kill('SIGKILL')
-			}
-
-			const instance = { sub, dead: false, destructor }
-
-			sub.stdout.on('data', chunk => instance.dead ? null : this.handle_buffer(chunk))
-			sub.on('exit', ( code, signal ) => instance.dead ? null : this.fail(new Error('LSP error exit', { cause: { bin, root, code, signal }})))
-			sub.on('error', error => instance.dead ? null : this.fail(error))
-
-			return instance
-		}
-
-		protected fail(error?: Error) {
-			error && this.$.$mol_fail_log(error)
-
-			const prev = $mol_wire_probe(() => this.process())
-			if ( ! prev || prev.dead ) return
-
-			prev.dead = true
-
-			this.buffer = Buffer.alloc(0)
-
-			const promise_error = error ?? new Error('LSP normal exit', { cause: { bin: this.tsc_path(), root: this.root() } })
-			for (const waiter of this.pending.values()) waiter.fail(promise_error)
-			this.pending.clear()
-			if (! error) return
-
-			this.restart_timer = setTimeout(() => this.restarts(null), this.restart_timeout())
-		}
-
-		restart_timeout() { return 2000 }
-
-		protected handle_buffer(chunk: Buffer) {
-			this.buffer = this.buffer.length
-				? Buffer.concat([ this.buffer, chunk ])
-				: chunk
-
-			for (;;) {
-				const header_end = this.buffer.indexOf('\r\n\r\n')
-				if (header_end < 0) return
-
-				const body_start = header_end + 4
-
-				const header = this.buffer.subarray(0, header_end).toString('ascii')
-				const match = /Content-Length:\s*(\d+)/i.exec(header)?.[1]
-				const length = match ? Number(match) : null
-				if (!length) {
-					this.buffer = this.buffer.subarray(body_start)
-					continue
-				}
-
-				if (this.buffer.length < body_start + length) return
-
-				const body = this.buffer.subarray(body_start, body_start + length).toString('utf8')
-				this.buffer = this.buffer.subarray(body_start + length)
-
-				let message: undefined | Message
-
-				try {
-					message = JSON.parse(body)
-				} catch (e) {
-					this.fail(new $mol_error_mix('LSP message parse fail', { ts_paths: this.tsc_path(), root: this.root() }, e as Error))
-					return
-				}
-
-				try {
-					message && this.handle(message)
-				} catch (e) {
-					this.$.$mol_fail_log(e)
-				}
-			}
-		}
-
-		message_result(message: Message) {
+		message_result(message: $mol_ts_process_message) {
 			if (message.method === 'workspace/configuration') {
 				// https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#workspace_configuration
 				// Ответ — массив длины params.items; null означает настройки по умолчанию.
@@ -180,78 +36,28 @@ namespace $ {
 			return null
 		}
 
-		protected handle(message: Message) {
-			if (typeof message.method === 'string') {
-				if (message.id === undefined) return
-				this.response(message.id, this.message_result(message))
-				return
-			}
-
-			if (typeof message.id !== 'number') return
-
-			const waiter = this.pending.get(message.id)
-			if (!waiter) return
-
-			this.pending.delete(message.id)
-
-			if (message.error) {
-				waiter.fail(new Error(message.error.message ?? 'LSP message error', { cause: message }))
-			} else {
-				waiter.done(message.result)
-			}
-		}
-
-		protected response(id: number | string, params: unknown) {
-			return this.send(undefined, params, id)
-		}
-
-		protected send(method: string | undefined, params: unknown = {}, id?: number | string) {
-			const process = this.process()
-			if (process.dead || ! process.sub.stdin) return
-	
-			const data = {
-				jsonrpc: '2.0',
-				id,
-				method,
-				params: method ? params : undefined,
-				result: method ? undefined : params,
-			}
-
-			const body = Buffer.from(JSON.stringify(data), 'utf8')
-			const header = Buffer.from(`Content-Length: ${ body.length }\r\n\r\n`, 'ascii')
-
-			try {
-				process.sub.stdin.write(Buffer.concat([ header, body ]))
-			} catch (e) {
-				this.$.$mol_fail_log(e)
-			}
-		}
-
-		request_async(method: string, params = {}) {
-			const process = this.process()
-			if (process.dead) throw new Error('LSP is dead', { cause: process })
-
-			const id = this.next_id++
-			const promise = new $mol_promise<unknown>()
-			this.send(method, params, id)
-			this.pending.set(id, promise)
-			return promise
-		}
-
-		protected request(method: string, params = {}) {
-			return $mol_wire_sync(this).request_async(method, params)
-		}
-
 		@ $mol_mem
 		protected started() {
 			const process = this.process()
 
-			this.request('initialize', {
-				processId: process.sub.pid,
-				rootUri: file_uri(this.root()),
-				capabilities: {},
+			process.request('initialize', {
+				processId: process.process().sub.pid,
+				rootUri: $mol_ts_diag_uri(this.root()),
+				capabilities: {
+					workspace: {
+						// watched files отправляем сами, динамическую регистрацию не поддерживаем
+						didChangeWatchedFiles: { dynamicRegistration: false },
+					},
+					textDocument: {
+						// используем pull-диагностику через textDocument/diagnostic
+						diagnostic: {
+							dynamicRegistration: false,
+							relatedDocumentSupport: false,
+						},
+					},
+				},
 			})
-			this.send('initialized')
+			process.notify('initialized')
 			this.diags.clear()
 			this.error_diags.clear()
 			return true
@@ -260,31 +66,33 @@ namespace $ {
 		@ $mol_mem
 		protected session() {
 			this.started()
-			return this.request('custom/initializeAPISession') as {
+			return this.process().request('custom/initializeAPISession') as {
 				pipe?: string
 			}
 		}
 
 		@ $mol_mem
-		pipe() { return this.session().pipe ?? '' }
+		protected pipe() { return this.session().pipe ?? '' }
 
 		@ $mol_mem
 		protected snap_ver(reset?: null): number {
-			this.started()
-			this.api()
 			this.remove_frame?.destructor()
 			this.remove_frame = null
+			let prev = $mol_wire_probe(() => this.snap_ver()) ?? -1
 
-			if (reset === undefined) {
-				for (const file of this.diags.keys()) {
-					try { file.version() } catch (e) {
-						if ($mol_promise_like(e)) $mol_fail_hidden(e)
-						this.$.$mol_fail_log(e)
-					}
+			if (reset !== undefined) return prev++
+
+			this.started()
+			this.api()
+
+			for (const file of this.diags.keys()) {
+				try { file.version() } catch (e) {
+					if ($mol_promise_like(e)) $mol_fail_hidden(e)
+					this.$.$mol_fail_log(e)
 				}
 			}
 
-			return 1 + ( $mol_wire_probe(() => this.snap_ver()) ?? -1)
+			return prev++
 		}
 
 		protected diags = new Map<$mol_file, $mol_ts_diag>()
@@ -293,8 +101,6 @@ namespace $ {
 		// вызывающая сторона должна получить список всех ts-ок бандла внутри mem-метода и вызвать add
 		// если started() поменялся, она повторит эту логику, т.е. diags будет всегда актуальный
 		protected usages_add(files: readonly $mol_file[]) {
-			this.started()
-
 			const diags = this.diags
 			let changed = false
 
@@ -309,9 +115,11 @@ namespace $ {
 		}
 
 		protected remove_frame = null as null | $mol_after_frame
+
 		usages_remove(files: readonly $mol_file[]) {
 			const diags = this.diags
 			let changed = false
+
 			for (const file of files) {
 				const diag = diags.get(file)
 				if (! diag?.usages) continue
@@ -334,121 +142,169 @@ namespace $ {
 		// текста (порядка микросекунд на файл), а полный перезапрос diagnostic стоил бы
 		// миллисекунды на каждый файл. Для массовых изменений diag_task заранее
 		// переключается на полный перезапрос, не вызывая reverse_deps_enrich.
-		reverse_deps_enrich(changed: $mol_file[]): null {
+		//
+		// Оценка сложности: N = diags.size, K = итоговый размер changed
+		// (изменённые + найденные прямые/косвенные зависимости, K <= N),
+		// T = число идентификаторов в файле.
+		// Внешний while выполняется K раз и на каждой итерации перебирает все N diag-ов:
+		// O(K * N) проверок need_rdeps. Каждый ещё не помеченный diag может заново
+		// сканироваться по идентификаторам на нескольких итерациях, поэтому худший случай —
+		// O(K * N * T_max) (в среднем O(K * N * T_avg));
+		// частый случай одного changed без зависимостей — O(N * T_avg).
+		// Память: O(N) для changed в худшем случае + кэш exports в diag-ах.
+		reverse_deps_enrich(changed: $mol_ts_diag[]): null {
 			const diags = this.diags
 
 			// changed расширяем на месте: найденные зависимости дописываются в конец
 			// и тоже попадают в обход, чтобы найти косвенные reverse deps
 			let index = 0
 			while (index < changed.length) {
-				const file = changed[index++]
-				const names = this.exports(file)
-				if (! names.size) continue
+				const changed_diag = changed[index++]
+				// старые exports хранятся в diag с прошлой проверки (null — ещё не сохранялись),
+				// новые считаем по актуальному тексту файла
+				const old_names = changed_diag.exports
+				const new_names = this.exports(changed_diag.file)
 
-				// ищем среди всех diag-ов файлы, которые ссылаются на экспорты file
-				for (const [ dependant, diag ] of diags) {
+				if (! old_names?.size && ! new_names.size) {
+					changed_diag.exports = new_names
+					continue
+				}
+
+				// ищем среди всех diag-ов файлы, которые ссылаются
+				// на старые или новые экспорты changed_diag.file
+				for (const diag of diags.values()) {
 					// need_rdeps=false значит, что файл уже добавлен или изначально изменён
 					// так же защищает от повторной обработки циклов
 					if (! diag.need_rdeps) continue
-					if (dependant === file) continue
+					if (diag === changed_diag) continue
 
 					// ищем идентификаторы из exports, чтобы не словить совпадение по подстроке
-					for (const match of dependant.text().matchAll( /[$A-Za-z_][\w$]*/g )) {
-						if (! names.has(match[0])) continue
+					for (const match of diag.identifiers()) {
+						const name = match[0]
+						if (! new_names.has(name) && ! old_names?.has(name)) continue
 
 						diag.need_rdeps = false
-						changed.push(dependant)
+						changed.push(diag)
 						break
 					}
 				}
+
+				// обновляем кэш exports только после того, как по старым именам
+				// нашли всех зависимых и добавили их в changed
+				changed_diag.exports = new_names
 			}
 
 			return null
 		}
 
 		protected async diag_task() {
+			const process = this.process()
+			const error_diags = this.error_diags
 			const diags = this.diags
-			let changed_files = [] as $mol_file[]
 
-			let cache_entries_count = 0
+			const started = Date.now()
+
+			this.remove_frame?.destructor()
+			this.remove_frame = null
+
+			const changed_diags = [] as $mol_ts_diag[]
+			const changes = [] as Change[]
 
 			for (const diag of diags.values()) {
 				const file = diag.file
 				const current_version = file.version()
-				cache_entries_count++
 				diag.need_rdeps = true
+
 				if (diag.usages <= 0) {
 					diags.delete(file)
-					this.error_diags.delete(diag)
-					continue
+					error_diags.delete(diag)
 				}
-
 				if (diag.version === current_version) continue
 
 				diag.need_rdeps = false
-				changed_files.push(file)
+				changed_diags.push(diag)
+
+				const uri = diag.uri()
+				const type = current_version ? Change_type.changed : Change_type.deleted
+				changes.push({ uri, type })
 			}
 
-			changed_files.length && this.send('workspace/didChangeWatchedFiles', { changes: changed_files.map(file => ({
-				uri: file_uri(file.path()),
-				type: Change_type.changed
-			})) })
+			this.$.$mol_log3_come({
+				place: `${this}.diag_task()`,
+				message: 'Start',
+				didChangeWatchedFiles: changes.length,
+				diagnostic: changed_diags.length,
+				error_diags: error_diags.size,
+			})
+			changes.length && process.notify('workspace/didChangeWatchedFiles', { changes })
 
 			// запрашивать textDocument/diagnostic для всех файлов дорого (2к файлов: 4с на ts7)
-			// если все файлы поменялись (changed_files.size === cache_entries_count), диагностику надо запрашивать для всех
 			// если часть поменялась - нужно запросить textDocument/diagnostic у поменявшихся и зависимых от них прямо или косвенно
-			if (changed_files.length && changed_files.length !== cache_entries_count) {
-
-				// reverse_deps_enrich в худшем случае сканирует ~changed_files * (diags - changed_files) файлов,
-				// а пропуск enrichment добавляет ~diags - changed_files запросов textDocument/diagnostic
-				// если changed_files больше ~10% diags (для 1к файлов это ~100 changed), полный перезапрос выгоднее
-				if (changed_files.length * 10 > diags.size) {
-					changed_files = [ ...diags.keys() ]
-				} else {
-					await $mol_wire_async(this).reverse_deps_enrich(changed_files)
-				}
+			// reverse_deps_enrich в худшем случае сканирует ~changed_diags * (diags - changed_diags) файлов,
+			//
+			// Почему 100: бенч на этом репо (~1.9к .ts) — скан идентификаторов ~11–22 мкс/файл
+			// (весь репо ~20–40 мс), а textDocument/diagnostic ~0.5–2 мс/файл
+			// (полный перезапрос 2к файлов ~4 с; синтетический warm-бенч ~0.1 мс/файл);
+			// break-even ~10–100 changed, 100 — с запасом в сторону enrichment.
+			// Профиль зависимостей (исходники без generated/.d.ts, ~1.2к файлов):
+			// экспортируют имена ~640 файлов; прямых зависимых в среднем ~3,
+			// медиана 0, p90 5, p99 39; хабы — $mol_object (~356), $mol_mem (~270),
+			// $mol_assert (~175); у экспортирующих медиана транзитивного замыкания ~4,
+			// p90 ~100, максимум ~790, глубина цепочек до 8 (p90 — 6).
+			const max_changed_diags = 100
+			let changed: MapIterator<$mol_ts_diag> | readonly $mol_ts_diag[] = changed_diags
+			if (changed_diags.length > max_changed_diags) {
+				// все diag-и будут перепроверены, поэтому старые exports уже не нужны;
+				// обновляем их только у изменившихся файлов, чтобы кэш был актуален для следующего запуска
+				for (const diag of changed_diags) diag.exports = this.exports(diag.file)
+				changed = diags.values()
+			} else if (changed_diags.length) {
+				await $mol_wire_async(this).reverse_deps_enrich(changed_diags)
 			}
 
-			const request = ([uri, previousResultId]: [string, string | undefined]) => this.request_async(
+			const request = (diag: $mol_ts_diag) => process.request_async(
 				'textDocument/diagnostic',
-				{ textDocument: { uri }, previousResultId }
+				{ textDocument: { uri: diag.uri() }, previousResultId: diag.result_id }
 			) as Promise<$mol_ts_diag_patch>
 
-			const diags_raw = [] as $mol_ts_diag_patch[]
+			let batch = [] as $mol_ts_diag[]
 
-			let batch = [] as [uri: string, result_id: string | undefined][]
+			const flush = async () => {
+				const patches = await Promise.all(batch.map(request))
+				for (let i = 0; i < batch.length; i++) {
+					const diag = batch[i]
+					const patch = patches[i]
 
-			for (const file of changed_files) {
+					diag.version = diag.file.version()
 
-				batch.push([
-					file_uri(file.path()),
-					diags.get(file)?.result_id
-				] as const)
+					if (patch.kind === 'unchanged') continue
 
-				if (batch.length < 100) continue
-				diags_raw.push(...await Promise.all(batch.map(request)))
+					diag.result_id = patch.resultId
+
+					diag.items(patch.items)
+
+					if (patch.items.length) this.error_diags.add(diag)
+					else this.error_diags.delete(diag)
+				}
 				batch = []
 			}
 
-			batch.length && diags_raw.push(...await Promise.all(batch.map(request)))
-
-			let index = 0
-
-			for (const file of changed_files) {
-				const diag = diags.get(file)
-				if (! diag ) throw new Error('LSP diags not found for file', { cause: { file } })
-				diag.version = file.version()
-
-				const patch = diags_raw[index++]
-				if (patch.kind === 'unchanged') continue
-
-				diag.result_id = patch.resultId
-
-				diag.items(patch.items)
-
-				if (patch.items.length) this.error_diags.add(diag)
-				else this.error_diags.delete(diag)
+			for (const diag of changed) {
+				if (! diags.has(diag.file)) continue
+				batch.push(diag)
+				if (batch.length < 100) continue
+				await flush()
 			}
+
+			batch.length && await flush()
+
+			this.$.$mol_log3_done({
+				place: `${this}.diag_task()`,
+				message: 'Done',
+				duration: Date.now() - started,
+				diagnostic: changed_diags.length,
+				error_diags: error_diags.size,
+			})
 
 			return null
 		}
@@ -518,7 +374,7 @@ namespace $ {
 
 		@ $mol_action
 		diag_ts(files: readonly string[]) {
-			return this.program().getSemanticDiagnostics(files.map(name => ({ uri: file_uri(name)})))
+			return this.program().getSemanticDiagnostics(files.map(name => ({ uri: $mol_ts_diag_uri(name)})))
 		}
 
 		ts_config_path() {
@@ -529,14 +385,12 @@ namespace $ {
 		protected config() {
 			const path = this.ts_config_path()
 			const parsed = this.api().parseConfigFile(path)
-			if (parsed.errors.length) throw new Error(this.format_diagnostic(parsed.errors), { cause: { path }})
+			if (parsed.errors.length) {
+				const cause = parsed.errors.map(diag => this.$.$mol_ts_diag_item_from_ts(diag))
+				const message = cause.map(( item, i ) => this.$.$mol_ts_diag_format(parsed.errors[i].fileName ?? '', item)).join('\n')
+				throw new Error(message, { cause })
+			}
 			return parsed
-		}
-
-		protected format_diagnostic(
-			diagnostic: Parameters< ReturnType<typeof this.ts>['formatDiagnostics'] >[0],
-		) {
-			return this.ts().formatDiagnostics(diagnostic, this.api()).replace(/\n$/, '')
 		}
 
 		async transpile_async(files: readonly $mol_file[], is_module?: boolean) {
@@ -548,45 +402,49 @@ namespace $ {
 				? { ... parsed.options, module: ts.ModuleKind.CommonJS, noEmitHelpers: false }
 				: parsed.options
 
-			const request = ([ name, text]: [string, string]) => api.transpileModule(text, {
+			const request = (file: $mol_file) => api.transpileModule(file.text(), {
 				compilerOptions,
-				fileName: name.replace(/\.d\.ts$/, '.ts'),
+				fileName: file.path().replace(/\.d\.ts$/, '.ts'),
 				reportDiagnostics: true
 			})
 
-			const result = [] as ReturnType<ReturnType<typeof this.api>['transpileModule']>[]
-			let batch = [] as [name: string, text: string][]
+			const normalized = [] as $mol_ts_lsp_transpiled[]
+			let batch = [] as $mol_file[]
 
-			for (const file of files) {
-				batch.push([ file.path(), file.text() ])
-				if (batch.length < 100) continue
-				result.push(...await Promise.all(batch.map(request)))
+			const flush = async () => {
+				const raws = await Promise.all(batch.map(request))
+				for (let i = 0; i < batch.length; i++) {
+					const src = batch[i]
+					const raw = raws[i]
+
+					if (raw.diagnostics?.length) {
+						const cause = raw.diagnostics.map(diag => this.$.$mol_ts_diag_item_from_ts(diag))
+						const message = cause.map(( item, i ) => this.$.$mol_ts_diag_format(raw.diagnostics![i].fileName ?? '', item)).join('\n')
+						const error = new Error(message, { cause })
+						normalized.push( error_proxy(error) as $mol_ts_lsp_transpiled )
+						continue
+					}
+
+					try {
+						const file = src.relate()
+						const map_raw = JSON.parse(raw.sourceMapText!) as $mol_sourcemap_raw
+						const text = this.$.$mol_sourcemap_strip(raw.outputText)
+						normalized.push({ map: { ... map_raw, file, sources: [ file ] }, text })
+					} catch (e) {
+						const error = new $mol_error_mix('LSP transpileModule returns garbage', raw, e as Error)
+						normalized.push( error_proxy(error) as $mol_ts_lsp_transpiled )
+					}
+				}
 				batch = []
 			}
-			batch.length && result.push(...await Promise.all(batch.map(request)))
 
-			const normalized = [] as $mol_ts_lsp_transpiled[]
-
-			for (let i = 0; i < result.length; i++) {
-				const src = files[i]
-				const raw = result[i]
-
-				if (raw.diagnostics?.length) {
-					const error = new Error(this.format_diagnostic(raw.diagnostics), { cause: raw })
-					normalized.push( error_proxy(error) as $mol_ts_lsp_transpiled )
-					continue
-				}
-
-				try {
-					const file = src.relate()
-					const map_raw = JSON.parse(raw.sourceMapText!) as $mol_sourcemap_raw
-					const text = this.$.$mol_sourcemap_strip(raw.outputText)
-					normalized.push({ map: { ... map_raw, file, sources: [ file ] }, text })
-				} catch (e) {
-					const error = new $mol_error_mix('LSP transpile returns garbage', raw, e as Error)
-					normalized.push( error_proxy(error) as $mol_ts_lsp_transpiled )
-				}
+			for (const file of files) {
+				batch.push(file)
+				if (batch.length < 100) continue
+				await flush()
 			}
+
+			batch.length && await flush()
 
 			return normalized
 		}
@@ -607,12 +465,6 @@ namespace $ {
 
 	function error_proxy(error: Error) {
 		return new Proxy({}, { get() { $mol_fail_hidden(error) }})
-	}
-
-	function file_uri(path: string) {
-		const url = new URL('file:')
-		url.pathname = path
-		return url.href
 	}
 
 }
