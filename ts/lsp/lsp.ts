@@ -68,6 +68,7 @@ namespace $ {
 			})
 
 			this.diags.clear()
+			this.config_version = 0
 			return true
 		}
 
@@ -95,6 +96,7 @@ namespace $ {
 		}
 
 		protected diags = new Map<$mol_file, $mol_ts_diag>()
+		protected config_version = 0
 
 		// action тут нельзя
 		// вызывающая сторона должна получить список всех ts-ок бандла внутри mem-метода и вызвать add
@@ -165,7 +167,7 @@ namespace $ {
 		// Если замыкание разрастается больше max_changed_diags, обход прерывается:
 		// дальнейшие итерации всё равно дадут почти все diag-и, но каждая из них
 		// стоит O(N * T_avg), что уже дороже полного перезапроса диагностики.
-		reverse_deps_enrich(changed: $mol_ts_diag[]): null {
+		reverse_deps_enrich(changed: $mol_ts_diag[]) {
 			const diags = this.diags
 			const max_changed_diags = this.max_changed_diags()
 			// changed расширяем на месте: найденные зависимости дописываются в конец
@@ -199,15 +201,7 @@ namespace $ {
 						diag.need_rdeps = false
 						changed.push(diag)
 
-						if (changed.length > max_changed_diags) {
-							// кэш exports для уже набранных changed нужно обновить до замены
-							// массива, иначе на следующем запуске останется устаревшее состояние
-							for (const item of changed) item.exports = this.exports(item.file)
-							changed.length = 0
-							for (const item of diags.values()) changed.push(item)
-							return null
-						}
-
+						if (changed.length > max_changed_diags) return
 						break
 					}
 				}
@@ -216,13 +210,22 @@ namespace $ {
 				// нашли всех зависимых и добавили их в changed
 				changed_diag.exports = new_names
 			}
-
-			return null
 		}
 
 		// после этого числа изменённых diag-ов дешевле перепроверить все,
 		// чем продолжать enrichment и запрашивать диагностику по частям
+		// Почему 100: бенч на этом репо (~1.9к .ts) — скан идентификаторов ~11–22 мкс/файл
+		// (весь репо ~20–40 мс), а textDocument/diagnostic ~0.5–2 мс/файл
+		// (полный перезапрос 2к файлов ~4 с; синтетический warm-бенч ~0.1 мс/файл);
+		// break-even ~10–100 changed, 100 — с запасом в сторону enrichment.
+		// Профиль зависимостей (исходники без generated/.d.ts, ~1.2к файлов):
+		// экспортируют имена ~640 файлов; прямых зависимых в среднем ~3,
+		// медиана 0, p90 5, p99 39; хабы — $mol_object (~356), $mol_mem (~270),
+		// $mol_assert (~175); у экспортирующих медиана транзитивного замыкания ~4,
+		// p90 ~100, максимум ~790, глубина цепочек до 8 (p90 — 6).
 		max_changed_diags() { return 300 }
+
+		protected ts_config_uri() { return $mol_ts_diag_uri(this.ts_config_path()) }
 
 		protected async diag_task() {
 			this.$.$mol_log3_come({
@@ -232,70 +235,87 @@ namespace $ {
 
 			const process = this.process()
 			const diags = this.diags
-
 			const started = Date.now()
 
 			this.remove_frame?.destructor()
 			this.remove_frame = null
 
 			const changed_diags = [] as $mol_ts_diag[]
-			const changes = [] as Change[]
-
+			let added = 0
 			let removed = 0
+			let invalidated = 0
 			for (const diag of diags.values()) {
 				const file = diag.file
 				const current_version = file.version()
 				diag.need_rdeps = true
 
 				if (diag.usages <= 0) {
-					removed++
 					diags.delete(file)
+					removed++
 				}
 				if (diag.version === current_version) continue
-
+				if (diag.version === 0) added++
 				diag.need_rdeps = false
+				invalidated++
 				changed_diags.push(diag)
-
-				const uri = diag.uri()
-				const type = current_version ? Change_type.changed : Change_type.deleted
-				changes.push({ uri, type })
 			}
 
-			changes.length && process.notify('workspace/didChangeWatchedFiles', { changes })
+
+			if (diags.size === 0 || added || removed) {
+				// если есть изменеия в составе файлов - подменяем tsconfig.json
+				// иначе lsp будет сканить весь корень в соответствии с оригинальным tsconfig.json
+				// даже при получении диагностики одного файла - это будет долго ~3сек на один запрос diagnostics
+
+				const uri = this.ts_config_uri()
+				const root = this.$.$mol_file.relative(this.root())
+				const config = await $mol_wire_async(this).config(null)
+				// diags — это файлы слайса, а не проекта TS: в них могут попасть файлы вне tsconfig
+				// (например mam.ts и mam.d.ts). Если включить их в overlay files, tsc начнёт
+				// считать их корневыми и упадёт с дублями объявлений, поэтому пересекаем
+				// состав слайса с исходным списком файлов проекта.
+				const known = new Set<string>(config.fileNames)
+				const files = [] as string[]
+
+				for (const file of diags.keys()) {
+					if (! known.has(file.path())) continue
+					files.push(file.relate(root))
+				}
+
+				if (files.length === 0 && this.config_version) {
+					process.notify('textDocument/didClose', { textDocument: { uri } })
+					this.config_version = 0
+				} else if (files.length) {
+					const text = JSON.stringify({ ... config.raw ?? { compilerOptions: config.options }, include: undefined, exclude: undefined, files })
+					const version = ++ this.config_version
+					if (version <= 1) process.notify('textDocument/didOpen', { textDocument: { uri, version, languageId: 'json', text } })
+					else process.notify('textDocument/didChange', { textDocument: { uri, version }, contentChanges: [ { text } ] })
+				}
+
+			}
+
+			changed_diags.length && process.notify('workspace/didChangeWatchedFiles', {
+				changes: changed_diags.map(diag => ({
+					uri: diag.uri(),
+					type: diag.file.version() ? Change_type.changed : Change_type.deleted
+				}))
+			})
+
+			let reverse_deps_duration = 0
 
 			// запрашивать textDocument/diagnostic для всех файлов дорого (2к файлов: 4с на ts7)
 			// если часть поменялась - нужно запросить textDocument/diagnostic у поменявшихся и зависимых от них прямо или косвенно
-			// reverse_deps_enrich в худшем случае сканирует ~changed_diags * (diags - changed_diags) файлов,
-			//
-			// Почему 100: бенч на этом репо (~1.9к .ts) — скан идентификаторов ~11–22 мкс/файл
-			// (весь репо ~20–40 мс), а textDocument/diagnostic ~0.5–2 мс/файл
-			// (полный перезапрос 2к файлов ~4 с; синтетический warm-бенч ~0.1 мс/файл);
-			// break-even ~10–100 changed, 100 — с запасом в сторону enrichment.
-			// Профиль зависимостей (исходники без generated/.d.ts, ~1.2к файлов):
-			// экспортируют имена ~640 файлов; прямых зависимых в среднем ~3,
-			// медиана 0, p90 5, p99 39; хабы — $mol_object (~356), $mol_mem (~270),
-			// $mol_assert (~175); у экспортирующих медиана транзитивного замыкания ~4,
-			// p90 ~100, максимум ~790, глубина цепочек до 8 (p90 — 6).
+			if (changed_diags.length && changed_diags.length <= this.max_changed_diags()) {
+				const started_deps = Date.now()
+				await $mol_wire_async(this).reverse_deps_enrich(changed_diags)
+				reverse_deps_duration = Date.now() - started_deps
+			}
+
 			let changed: MapIterator<$mol_ts_diag> | readonly $mol_ts_diag[] = changed_diags
 			if (changed_diags.length > this.max_changed_diags()) {
 				// все diag-и будут перепроверены, поэтому старые exports уже не нужны;
 				// обновляем их только у изменившихся файлов, чтобы кэш был актуален для следующего запуска
 				for (const diag of changed_diags) diag.exports = this.exports(diag.file)
 				changed = diags.values()
-			} else if (changed_diags.length) {
-				this.$.$mol_log3_come({
-					place: `${this}.diag_task()`,
-					message: 'reverse_deps_enrich start',
-					changed_diags: changed_diags.length,
-				})
-				const started_deps = Date.now()
-				await $mol_wire_async(this).reverse_deps_enrich(changed_diags)
-				this.$.$mol_log3_come({
-					place: `${this}.diag_task()`,
-					message: 'reverse_deps_enrich end',
-					changed_diags: changed_diags.length,
-					duration: `${Date.now() - started_deps}ms`,
-				})
 			}
 
 			const request = (diag: $mol_ts_diag) => process.request_async(
@@ -305,11 +325,9 @@ namespace $ {
 
 			let batch = [] as $mol_ts_diag[]
 
-			let diagnozed = 0
 			const flush = async () => {
 				const patches = await Promise.all(batch.map(request))
 				for (let i = 0; i < batch.length; i++) {
-					diagnozed++
 					const diag = batch[i]
 					const patch = patches[i]
 
@@ -324,8 +342,10 @@ namespace $ {
 				batch = []
 			}
 
+			let diagnozed = 0
 			for (const diag of changed) {
 				if (! diags.has(diag.file)) continue
+				diagnozed++
 				batch.push(diag)
 				if (batch.length < 100) continue
 				await flush()
@@ -336,10 +356,12 @@ namespace $ {
 			this.$.$mol_log3_done({
 				place: `${this}.diag_task()`,
 				message: 'Done',
-				duration: `${Date.now() - started}ms`,
-				all: diags.size,
+				overall_duration: `${Date.now() - started}ms`,
+				reverse_deps_duration,
+				total: diags.size,
+				added,
 				removed,
-				updated: changes.length,
+				invalidated,
 				diagnozed
 			})
 
@@ -356,6 +378,8 @@ namespace $ {
 		protected diag() {
 			this.started()
 			this.snap_ver()
+			// прогрев sync wire API до входа в async diag_task
+			this.config()
 
 			this.remove_frame?.destructor()
 			this.remove_frame = null
@@ -446,8 +470,9 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		protected config() {
+		config(reset?: null) {
 			const path = this.ts_config_path()
+			this.$.$mol_file.absolute(path).text() // watched, перечитываем при изменении
 			const parsed = this.api().parseConfigFile(path)
 			if (parsed.errors.length) {
 				const cause = parsed.errors.map(diag => this.$.$mol_ts_diag_item_from_ts(diag))
