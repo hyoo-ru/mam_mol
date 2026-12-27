@@ -27,6 +27,12 @@ namespace $ {
 		}
 
 		@ $mol_mem
+		auto() {
+			this.lsp().auto()
+			return null
+		}
+
+		@ $mol_mem
 		server() {
 			return this.$.$mol_build_server.make({
 				build : $mol_const( this ) ,
@@ -63,9 +69,10 @@ namespace $ {
 			} else {
 				Promise.resolve().then( ()=> {
 					try {
-						build.server().start() 
+						build.server().start()
+						build.auto()
 					} catch (error) {
-						$mol_fail_log(error)
+						this.$.$mol_fail_log(error)
 					}
 				} )
 			}
@@ -763,13 +770,14 @@ namespace $ {
 
 			const slice = this.checker_slice({ path , exclude: exclude_ext , bundle })
 
-			const errors = slice.diag()
+			const diags = slice.errors()
 
 			this.logBundle( target , Date.now() - start )
 			
-			if( errors.length ) {
-				const messages = errors.map( e => '  ' + e.toString() ).join( '\n' )
-				const error = new $mol_error_mix( `Audit fail ${ pack.relate() }\n${ messages }`, errors )
+			if( diags.length ) {
+				const messages = diags.flatMap(diag => diag.errors().map(e => $mol_ts_diag_format(diag.file.path(), e))).join( '\n' )
+
+				const error = new $mol_error_mix( `Audit fail ${ pack.relate() }\n${ messages }` )
 				target.text( `console.error(${ JSON.stringify( error.stack ) })` )
 				$mol_fail_hidden( error )
 			}

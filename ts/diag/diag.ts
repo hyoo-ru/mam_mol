@@ -52,8 +52,8 @@ namespace $ {
 		constructor(
 			readonly file: $mol_file,
 			public result_id: string | undefined = undefined,
-			public usages: number = 0,
-			public version: number | bigint = file.version()
+			public usages = 0,
+			public version: number | bigint = 0
 		) { super() }
 
 		need_rdeps = false
@@ -68,18 +68,26 @@ namespace $ {
 		identifiers() { return this.file.text().matchAll( /[$A-Za-z_][\w$]*/g ) }
 
 		@ $mol_mem
-		formatted() {
-			const name = this.file.path()
-			return this.items().map(diag => $mol_ts_diag_format(name, diag))
-		}
-
-		toString() {
-			return this.formatted().join('\n')
+		items(next?: readonly $mol_ts_diag_item[] | null) {
+			return next ?? []
 		}
 
 		@ $mol_mem
-		items(next?: readonly $mol_ts_diag_item[]) {
-			return next ?? []
+		hints() {
+			return this.items().filter( item => item.severity !== $mol_ts_diag_severity.error)
+		}
+
+		@ $mol_action
+		has_error() {
+			return this.errors().length > 0
+		}
+
+		@ $mol_mem
+		errors() {
+			return this.items().filter( item =>
+				item.severity === undefined
+				|| item.severity === $mol_ts_diag_severity.error
+			)
 		}
 	}
 

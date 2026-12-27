@@ -28,8 +28,21 @@ namespace $ {
 
 		protected pending = new Map< string | number, $mol_promise<unknown>>()
 
-		tsc_path() {
-			return this.$.$mol_file.absolute(this.root()).resolve('node_modules/typescript7/bin/tsc').path()
+		tsc_path() { return this.$.$mol_file.absolute(this.root()).resolve('node_modules/typescript7/bin/tsc').path() }
+		node_path() { return process.execPath }
+
+		// `typescript7/bin/tsc` — JS-лаунчер, который делает execve в нативный Go-бинарник tsgo.
+		// Поэтому Node-флаг --max-old-space-size не действует: мягкий лимит памяти
+		// задаётся через GOMEMLIMIT (цель для GC Go-рантайма).
+		// Жёсткий лимит — только через cgroup/контейнер (например, systemd-run --scope -p MemoryMax=...).
+		max_mem_gb() { return 4 }
+
+		env() {
+			return {
+				// Go не принимает дробные GiB в GOMEMLIMIT, поэтому переводим в целые байты.
+				GOMEMLIMIT: `${ Math.round( this.max_mem_gb() * 1024 ** 3 ) }`,
+				... this.$.$mol_env(),
+			}
 		}
 
 		@ $mol_mem
@@ -43,40 +56,40 @@ namespace $ {
 			this.restart_timer && clearTimeout(this.restart_timer)
 		}
 
-		exec_path() {
-			return process.execPath
-		}
 
 		@ $mol_mem
 		process(reset?: null) {
 			this.restarts()
-			const root = this.root()
-			const bin = this.tsc_path()
+			const cwd = this.root()
+			const tsc_path = this.tsc_path()
+			const node_path = this.node_path()
+			const env = this.env()
 
-			const args = [ bin, '--lsp', '--stdio' ]
+			const args = [ tsc_path, '--lsp', '--stdio' ]
 
 			const log_object = {
 				place: `${this}.process()`,
 				message: 'Run',
+				node_path,
+				tsc_path,
 				args,
-				root ,
 			}
 			
 			this.$.$mol_log3_rise(log_object)
 
 			const sub = this.$.$mol_run_spawn(
-				this.exec_path(),
+				node_path,
 				args,
 				{
-					cwd: root,
-					env: this.$.$mol_env(),
+					cwd,
+					env,
 					stdio: [ 'pipe', 'pipe', 'inherit' ],
 				},
 			)
 
 			if (!sub.stdin || !sub.stdout) {
 				sub.kill('SIGKILL')
-				throw new Error('LSP stdio unavailable', { cause: { bin, root } })
+				throw new Error('LSP stdio unavailable', { cause: { node_path, tsc_path } })
 			}
 
 			const destructor = () => {
@@ -88,7 +101,7 @@ namespace $ {
 			const instance = { sub, dead: false, destructor }
 
 			sub.stdout.on('data', chunk => instance.dead ? null : this.handle_buffer(chunk))
-			sub.on('exit', ( code, signal ) => instance.dead ? null : this.fail(new Error('LSP error exit', { cause: { bin, root, code, signal }})))
+			sub.on('exit', ( code, signal ) => instance.dead ? null : this.fail(new Error('LSP error exit', { cause: { node_path, tsc_path, code, signal }})))
 			sub.on('error', error => instance.dead ? null : this.fail(error))
 
 			return instance
@@ -104,7 +117,9 @@ namespace $ {
 
 			this.buffer = Buffer.alloc(0)
 
-			const promise_error = error ?? new Error('LSP normal exit', { cause: { bin: this.tsc_path(), root: this.root() } })
+			const tsc_path = this.tsc_path()
+			const node_path = this.node_path()
+			const promise_error = error ?? new Error('LSP normal exit', { cause: { node_path, tsc_path } })
 			for (const waiter of this.pending.values()) waiter.fail(promise_error)
 			this.pending.clear()
 			if (! error) return

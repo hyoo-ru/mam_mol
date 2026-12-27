@@ -16,6 +16,8 @@ namespace $ {
 		
 	}
 
+	// $.$mol_window = $mol_window_web
+
 	self.addEventListener( 'resize', event => $mol_window.resizes( event ) )
 	
 }

@@ -1,7 +1,8 @@
 namespace $ {
 	export type $mol_ts_slice_host = {
 		usages_remove(sources: readonly $mol_file[]): void
-		diag(): readonly $mol_ts_diag[]
+		errors(): readonly $mol_ts_diag[]
+		hints(): readonly $mol_ts_diag[]
 	}
 
 	export class $mol_ts_slice extends $mol_object {
@@ -14,6 +15,7 @@ namespace $ {
 
 		override destructor() { this.host.usages_remove(this.sources) }
 
-		diag() { return this.host.diag() }
+		errors() { return this.host.errors() }
+		hints() { return this.host.hints() }
 	}
 }

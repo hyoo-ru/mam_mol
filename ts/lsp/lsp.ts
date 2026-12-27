@@ -39,10 +39,11 @@ namespace $ {
 		@ $mol_mem
 		protected started() {
 			const process = this.process()
-
+			const processId = process.process().sub.pid
+			const rootUri = $mol_ts_diag_uri(this.root())
 			process.request('initialize', {
-				processId: process.process().sub.pid,
-				rootUri: $mol_ts_diag_uri(this.root()),
+				processId,
+				rootUri,
 				capabilities: {
 					workspace: {
 						// watched files отправляем сами, динамическую регистрацию не поддерживаем
@@ -58,17 +59,31 @@ namespace $ {
 				},
 			})
 			process.notify('initialized')
+
+			this.$.$mol_log3_rise({
+				place: `${this}.started`,
+				message: 'initialized',
+				processId,
+				rootUri,
+			})
+
 			this.diags.clear()
-			this.error_diags.clear()
 			return true
 		}
 
 		@ $mol_mem
 		protected session() {
 			this.started()
-			return this.process().request('custom/initializeAPISession') as {
+			const session = this.process().request('custom/initializeAPISession') as {
 				pipe?: string
 			}
+			this.$.$mol_log3_rise({
+				place: `${this}.session`,
+				message: 'requested',
+				pipe: session.pipe,
+			})
+
+			return session
 		}
 
 		@ $mol_mem
@@ -76,23 +91,7 @@ namespace $ {
 
 		@ $mol_mem
 		protected snap_ver(reset?: null): number {
-			this.remove_frame?.destructor()
-			this.remove_frame = null
-			let prev = $mol_wire_probe(() => this.snap_ver()) ?? -1
-
-			if (reset !== undefined) return prev++
-
-			this.started()
-			this.api()
-
-			for (const file of this.diags.keys()) {
-				try { file.version() } catch (e) {
-					if ($mol_promise_like(e)) $mol_fail_hidden(e)
-					this.$.$mol_fail_log(e)
-				}
-			}
-
-			return prev++
+			return 1 + ($mol_wire_probe(() => this.snap_ver()) ?? -1)
 		}
 
 		protected diags = new Map<$mol_file, $mol_ts_diag>()
@@ -100,18 +99,28 @@ namespace $ {
 		// action тут нельзя
 		// вызывающая сторона должна получить список всех ts-ок бандла внутри mem-метода и вызвать add
 		// если started() поменялся, она повторит эту логику, т.е. diags будет всегда актуальный
+		@ $mol_action
 		protected usages_add(files: readonly $mol_file[]) {
 			const diags = this.diags
-			let changed = false
+			let changed = 0
 
 			for (const file of files) {
 				let diag = diags.get(file)
 				if (! diag) diags.set(file, diag = new $mol_ts_diag(file))
 				diag.usages++
-				changed = true
+				changed++
 			}
 
-			if (changed) this.snap_ver(null)
+			if (changed) {
+				this.$.$mol_log3_rise({
+					place: `${this}.usages_add`,
+					message: 'Added',
+					changed,
+				})
+			}
+
+			if (! changed ) return
+			this.snap_ver(null)
 		}
 
 		protected remove_frame = null as null | $mol_after_frame
@@ -198,8 +207,12 @@ namespace $ {
 		}
 
 		protected async diag_task() {
+			this.$.$mol_log3_come({
+				place: `${this}.diag_task()`,
+				message: 'Start',
+			})
+
 			const process = this.process()
-			const error_diags = this.error_diags
 			const diags = this.diags
 
 			const started = Date.now()
@@ -210,16 +223,21 @@ namespace $ {
 			const changed_diags = [] as $mol_ts_diag[]
 			const changes = [] as Change[]
 
+			let removed = 0
 			for (const diag of diags.values()) {
 				const file = diag.file
 				const current_version = file.version()
 				diag.need_rdeps = true
 
 				if (diag.usages <= 0) {
+					removed++
 					diags.delete(file)
-					error_diags.delete(diag)
 				}
 				if (diag.version === current_version) continue
+
+				if (diag.file.path().includes('window')) {
+					console.log('!!!!!!!!!!', diag.file.path())
+				}
 
 				diag.need_rdeps = false
 				changed_diags.push(diag)
@@ -229,13 +247,6 @@ namespace $ {
 				changes.push({ uri, type })
 			}
 
-			this.$.$mol_log3_come({
-				place: `${this}.diag_task()`,
-				message: 'Start',
-				didChangeWatchedFiles: changes.length,
-				diagnostic: changed_diags.length,
-				error_diags: error_diags.size,
-			})
 			changes.length && process.notify('workspace/didChangeWatchedFiles', { changes })
 
 			// запрашивать textDocument/diagnostic для всех файлов дорого (2к файлов: 4с на ts7)
@@ -259,8 +270,26 @@ namespace $ {
 				for (const diag of changed_diags) diag.exports = this.exports(diag.file)
 				changed = diags.values()
 			} else if (changed_diags.length) {
+				this.$.$mol_log3_come({
+					place: `${this}.diag_task()`,
+					message: 'reverse_deps_enrich start',
+					changed_diags: changed_diags.length,
+				})
+				const started_deps = Date.now()
 				await $mol_wire_async(this).reverse_deps_enrich(changed_diags)
+				this.$.$mol_log3_come({
+					place: `${this}.diag_task()`,
+					message: 'reverse_deps_enrich end',
+					changed_diags: changed_diags.length,
+					duration: `${Date.now() - started_deps}ms`,
+				})
 			}
+
+			this.$.$mol_log3_come({
+				place: `${this}.diag_task()`,
+				message: 'diagnostic',
+				duration: `${Date.now() - started}ms`,
+			})
 
 			const request = (diag: $mol_ts_diag) => process.request_async(
 				'textDocument/diagnostic',
@@ -282,9 +311,6 @@ namespace $ {
 					diag.result_id = patch.resultId
 
 					diag.items(patch.items)
-
-					if (patch.items.length) this.error_diags.add(diag)
-					else this.error_diags.delete(diag)
 				}
 				batch = []
 			}
@@ -301,15 +327,15 @@ namespace $ {
 			this.$.$mol_log3_done({
 				place: `${this}.diag_task()`,
 				message: 'Done',
-				duration: Date.now() - started,
+				duration: `${Date.now() - started}ms`,
+				all: diags.size,
+				removed,
+				didChangeWatchedFiles: changes.length,
 				diagnostic: changed_diags.length,
-				error_diags: error_diags.size,
 			})
 
 			return null
 		}
-
-		protected error_diags = new Set<$mol_ts_diag>()
 
 		protected barrier = null as null | Promise<unknown>
 		async diag_serial() {
@@ -318,16 +344,35 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		diag() {
+		protected diag() {
+			this.started()
 			this.snap_ver()
+
+			this.remove_frame?.destructor()
+			this.remove_frame = null
+
 			$mol_wire_sync(this).diag_serial()
-			return [ ...this.error_diags ]
+
+			const errors = [] as $mol_ts_diag[]
+			const hints = [] as $mol_ts_diag[]
+
+			for (const diag of this.diags.values()) {
+
+				try { diag.file.version() } catch (e) {
+					if ($mol_promise_like(e)) $mol_fail_hidden(e)
+					this.$.$mol_fail_log(e)
+				}
+
+				if (diag.has_error()) errors.push(diag)
+				else hints.push(diag)
+			}
+
+			return { errors, hints }
 		}
 
-		@ $mol_mem
-		diag_formatted() {
-			return this.diag().map(diag => diag.formatted())
-		}
+		errors() { return this.diag().errors }
+
+		hints() { return this.diag().hints }
 
 		// non-lsp ts specific api:
 
@@ -344,7 +389,13 @@ namespace $ {
 			const ts = this.ts()
 			const pipe = this.pipe()
 			const api = $mol_wire_sync(ts.API).fromLSPConnection({ pipe })
-			return Object.assign(api, { destructor: () => api.close() })
+			return Object.assign(api, {
+				destructor: () => { api.close().catch(error => this.$.$mol_fail_log(error)) },
+			})
+		}
+
+		auto() {
+			this.api()
 		}
 
 		@ $mol_mem
@@ -354,7 +405,9 @@ namespace $ {
 		protected snap() {
 			this.snap_ver()
 			const snap = this.api().getCurrentLanguageServerSnapshot()
-			return Object.assign(snap, { destructor: () => snap.dispose() })
+			return Object.assign(snap, {
+				destructor: () => { snap.dispose().catch(error => this.$.$mol_fail_log(error)) },
+			})
 		}
 
 		@ $mol_mem
@@ -369,7 +422,9 @@ namespace $ {
 		@ $mol_mem
 		protected program() {
 			const program = this.project().program
-			return Object.assign($mol_wire_sync(program), { destructor: () => program.dispose() })
+			return Object.assign($mol_wire_sync(program), {
+				destructor: () => { program.dispose().catch(error => this.$.$mol_fail_log(error)) },
+			})
 		}
 
 		@ $mol_action
@@ -457,6 +512,7 @@ namespace $ {
 
 		// mem_key будет не экономичен по памяти тут
 		slice_make(sources: readonly $mol_file[]) {
+			this.started()
 			const slice = new this.$.$mol_ts_slice(sources, this)
 			this.usages_add(sources)
 			return slice
