@@ -336,11 +336,13 @@ namespace $ {
 				message: 'Done',
 				overall_duration: `${Date.now() - started}ms`,
 				diff_duration: duration,
-				roots: diags.size,
+				total: diags.size,
+				new: created.length,
 				changed: changed.length,
-				created: created.length,
 				deleted: deleted.length,
-				rediagnoze: rediagnoze?.length ?? 0,
+				diagnozed: rediagnoze?.length ?? 0,
+				errors: this.error_diags.size,
+				hints: this.hint_diags.size,
 			})
 		}
 
@@ -458,15 +460,34 @@ namespace $ {
 
 		@ $mol_mem
 		config() {
-			const parsed = this.api().parseConfigFile(this.ts_config_path())
-			if (parsed.errors.length) {
-				const cause = parsed.errors.map(diag => this.$.$mol_ts_diag_item_from_ts(diag))
-				const message = cause.map(( item, i ) => this.$.$mol_ts_diag_format(parsed.errors[i].fileName ?? '', item)).join('\n')
+			const config_path = this.ts_config_path()
+			const api = this.api()
+			// parseConfigFile не используем: он обходит проект ради fileNames, которые дорого собирать
+			// поэтому читаем текст через watched $mol_file и берём только compilerOptions
+			const read = api.parseConfigFileTextToJson(
+				config_path,
+				this.$.$mol_file.absolute(config_path).text(),
+			)
+
+			const parsed = read.error ? null : api.parseJsonConfigFileContent({
+				... read.config as Record<string, unknown>,
+				// Отключаем, иначе TS обходит проект ради fileNames, которые нам не нужны
+				include: undefined,
+				exclude: undefined,
+				// Непустой files избавляет от TS18002; файл не проверяется на существование
+				files: [ '__dummy__.ts' ],
+			}, { configFileName: config_path })
+			if (parsed) parsed.fileNames = []
+
+			const errors = parsed ? parsed.errors : read.error ? [ read.error ] : []
+
+			if (errors.length) {
+				const cause = errors.map(diag => this.$.$mol_ts_diag_item_from_ts(diag))
+				const message = cause.map(( item, i ) => this.$.$mol_ts_diag_format(errors[i].fileName ?? '', item)).join('\n')
 				throw new Error(message, { cause })
 			}
-			parsed.fileNames = [] // Нельзя использовать, он не будет меняться при изменении состава файлов в проекте
-			// а перечитывать конфиг дорого
-			return parsed
+
+			return parsed!
 		}
 
 		async transpile_async(files: readonly $mol_file[], is_module?: boolean) {
@@ -547,11 +568,10 @@ namespace $ {
 			const filtered = new Set(sources)
 			for (const file of sources) {
 				const path = file.path()
-				const source_path = path.replace(/\.d\.(ts|mts|cts)$/, '.$1') // удаляем .d
+				const source_path = path.replace(/\.d\.(ts|mts|cts)$/, '.$1')
 				if (source_path === path) continue // это не d.ts
-				// source_path === path - это не d.ts
-				// надо удалить d.ts, если есть ts аналогичный
-				const source = this.$.$mol_file.absolute(path)
+				// удаляем d.ts, если есть одноимённый ts
+				const source = this.$.$mol_file.absolute(source_path)
 				filtered.has(source) && filtered.delete(file)
 			}
 			const slice = new this.$.$mol_ts_slice(filtered, this)
