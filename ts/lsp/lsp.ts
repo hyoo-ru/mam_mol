@@ -286,17 +286,20 @@ namespace $ {
 				message: 'Start',
 			})
 
+			rediagnoze = rediagnoze ?? []
+
 			const diags = this.diags
 			const started = Date.now()
 
-			const program = await this.program_update({ roots, changed, created, deleted })
+			let program = await this.program_update({ roots, changed, created, deleted })
+			if (! rediagnoze?.length) program = null
 
-			const semantics = ! rediagnoze?.length ? [] : await program?.getSemanticDiagnostics(rediagnoze) ?? []
+			const semantics = await program?.getSemanticDiagnostics(rediagnoze) ?? []
 
 			// suggestions собираем, чтобы в редких случаях получить ворнинги при сборке
-			const hints = ! rediagnoze?.length ? [] : await program?.getSuggestionDiagnostics(rediagnoze) ?? []
+			const hints = await program?.getSuggestionDiagnostics(rediagnoze) ?? []
 
-			for (const path of rediagnoze ?? []) {
+			for (const path of rediagnoze) {
 				const diag = this.path_diag(path)
 				if (! diag ) continue
 				diag.rechecked()
@@ -369,8 +372,7 @@ namespace $ {
 			// Если итерировать в diag_task, то не подпишется - т.к. он async action
 			// Если не класть за mem - сломается идемпотентность, т.к. diag перезапускается после резолва diag_serial
 			const diff = this.diag_diff()
-			if (diff.changed.length || diff.created.length || diff.deleted.length) $mol_wire_sync(this).diag_serial(diff)
-			else diff.free()
+			$mol_wire_sync(this).diag_serial(diff)
 			// здесь нельзя вызывать псевдосинхронный код, т.к. diff уже очищен
 			return { errors: [ ... this.error_diags ], hints: [ ... this.hint_diags ] }
 		}
@@ -461,6 +463,8 @@ namespace $ {
 				const message = cause.map(( item, i ) => this.$.$mol_ts_diag_format(parsed.errors[i].fileName ?? '', item)).join('\n')
 				throw new Error(message, { cause })
 			}
+			parsed.fileNames = [] // Нельзя использовать, он не будет меняться при изменении состава файлов в проекте
+			// а перечитывать конфиг дорого
 			return parsed
 		}
 
@@ -529,8 +533,21 @@ namespace $ {
 		// mem_key будет не экономичен по памяти тут
 		slice_make(sources: readonly $mol_file[]) {
 			this.started()
-			const slice = new this.$.$mol_ts_slice(sources, this)
-			this.usages_add(sources)
+
+			// Парсер tsconfig.json при формировании fileNames скрывает foo.d.ts, если рядом есть foo.ts
+			// Но rootFiles для createSnapshot мы собираем сами из diags, поэтому в них могут попасть оба файла — foo.ts и foo.d.ts
+			// При явных rootFiles TS не скрывает d.ts и включает оба файла как корневые, что может дать дубли глобальных объявлений (TS2451/TS2300)
+			// Поэтому отбрасываем d.ts/mts/cts, если рядом в sources есть соответствующий ts/mts/cts
+			// Перечитывать конфиг на каждый новый список файлов дорого
+			// Поэтому this.config().fileNames использовать нельзя: config() закэширован, его fileNames остаются от первой версии (и мы их обнуляем)
+			const paths = new Set(sources.map(src => src.path()))
+			const filtered = sources.filter(src => {
+				const path = src.path()
+				const source = path.replace(/\.d\.(ts|mts|cts)$/, '.$1')
+				return source === path || ! paths.has(source)
+			})
+			const slice = new this.$.$mol_ts_slice(filtered, this)
+			this.usages_add(filtered)
 			return slice
 		}
 	}
