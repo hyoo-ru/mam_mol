@@ -1,6 +1,6 @@
 {
   "name": "mol_perf_sierp",
-  "version": "0.0.20261227141908",
+  "version": "0.0.20261228173527",
   "exports": {
     "node": {
       "import": "./node.mjs",
