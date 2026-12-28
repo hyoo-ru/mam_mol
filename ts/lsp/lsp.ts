@@ -534,12 +534,15 @@ namespace $ {
 		slice_make(sources: readonly $mol_file[]) {
 			this.started()
 
-			// Парсер tsconfig.json при формировании fileNames скрывает foo.d.ts, если рядом есть foo.ts
-			// Но rootFiles для createSnapshot мы собираем сами из diags, поэтому в них могут попасть оба файла — foo.ts и foo.d.ts
-			// При явных rootFiles TS не скрывает d.ts и включает оба файла как корневые, что может дать дубли глобальных объявлений (TS2451/TS2300)
+			// Парсер tsconfig.json при формировании fileNames (rootFiles для createSnapshot) не влючает foo.d.ts, если рядом есть foo.ts
+			// rootFiles для createSnapshot мы собираем сами из sources, которые передаются в slice_make
+			//
+			// В них могут быть оба файла — foo.ts и foo.d.ts, что может дать дубли глобальных объявлений (TS2451/TS2300)
 			// Поэтому отбрасываем d.ts/mts/cts, если рядом в sources есть соответствующий ts/mts/cts
-			// Перечитывать конфиг на каждый новый список файлов дорого
-			// Поэтому this.config().fileNames использовать нельзя: config() закэширован, его fileNames остаются от первой версии (и мы их обнуляем)
+			//
+			// Перечитывать конфиг на каждый новый список файлов дорого из-за IPC
+			// Поэтому this.config().fileNames использовать нельзя: config() закэширован,
+			// его fileNames остаются от первой версии (и мы их обнуляем)
 			const paths = new Set(sources.map(src => src.path()))
 			const filtered = sources.filter(src => {
 				const path = src.path()
