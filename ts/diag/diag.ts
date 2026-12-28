@@ -56,7 +56,11 @@ namespace $ {
 			public version: number | bigint = 0
 		) { super() }
 
-		need_rdeps = false
+		rechecked() {
+			this.version = this.file.version()
+			this.hints(null)
+			this.errors(null)
+		}
 
 		// Кэш имён экспорта файла с прошлой проверки; null — ещё не вычислялся.
 		// Нужен, чтобы при удалении или переименовании экспорта
@@ -67,27 +71,22 @@ namespace $ {
 
 		identifiers() { return this.file.text().matchAll( /[$A-Za-z_][\w$]*/g ) }
 
-		@ $mol_mem
-		items(next?: readonly $mol_ts_diag_item[] | null) {
-			return next ?? []
-		}
+		protected hint_items = null as null | $mol_ts_diag_item[]
 
 		@ $mol_mem
-		hints() {
-			return this.items().filter( item => item.severity !== $mol_ts_diag_severity.error)
+		hints(next?: null | $mol_ts_diag_item) {
+			if (next === null) this.hint_items = null
+			if (next) (this.hint_items ??= []).push(next)
+			return this.hint_items ?? []
 		}
 
-		@ $mol_action
-		has_error() {
-			return this.errors().length > 0
-		}
+		protected error_items = null as null | $mol_ts_diag_item[]
 
 		@ $mol_mem
-		errors() {
-			return this.items().filter( item =>
-				item.severity === undefined
-				|| item.severity === $mol_ts_diag_severity.error
-			)
+		errors(next?: null | $mol_ts_diag_item) {
+			if (next === null) this.error_items = null
+			if (next) (this.error_items ??= []).push(next)
+			return this.error_items ?? []
 		}
 	}
 

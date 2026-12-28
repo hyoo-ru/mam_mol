@@ -1,18 +1,8 @@
 namespace $ {
 
-	enum Change_type {
-		created = 1,
-		changed = 2,
-		deleted = 3,
-	}
-
-	type Change = {
-		uri: string
-		type: Change_type
-	}
-
 	/**
-	 * LSP-клиент TypeScript 7 поверх долгоживущего процесса.
+	 * Клиент TypeScript 7 поверх долгоживущего LSP-процесса.
+	 * LSP используется для запуска процесса и handshake; диагностика и транспиляция идут через API-сессию.
 	 */
 	export class $mol_ts_lsp extends $mol_object implements $mol_ts_slice_host {
 
@@ -46,11 +36,11 @@ namespace $ {
 				rootUri,
 				capabilities: {
 					workspace: {
-						// watched files отправляем сами, динамическую регистрацию не поддерживаем
+						// LSP-уведомления об изменении файлов не используются: версии файлов отслеживаются через file.version
 						didChangeWatchedFiles: { dynamicRegistration: false },
 					},
 					textDocument: {
-						// используем pull-диагностику через textDocument/diagnostic
+						// pull-диагностика LSP не используется: диагностика идёт через API-сессию
 						diagnostic: {
 							dynamicRegistration: false,
 							relatedDocumentSupport: false,
@@ -68,7 +58,8 @@ namespace $ {
 			})
 
 			this.diags.clear()
-			this.config_version = 0
+			this.error_diags.clear()
+			this.hint_diags.clear()
 			return true
 		}
 
@@ -92,12 +83,11 @@ namespace $ {
 
 		@ $mol_mem
 		protected snap_ver(reset?: null): number {
-			this.$.$mol_file.absolute(this.ts_config_path()).text() // watched, перечитываем при изменении
+			this.$.$mol_file.absolute(this.ts_config_path()).text() // подписка на tsconfig.json для инвалидации diag_diff
 			return 1 + ($mol_wire_probe(() => this.snap_ver()) ?? -1)
 		}
 
 		protected diags = new Map<$mol_file, $mol_ts_diag>()
-		protected config_version = 0
 
 		// action тут нельзя
 		// вызывающая сторона должна получить список всех ts-ок бандла внутри mem-метода и вызвать add
@@ -146,36 +136,43 @@ namespace $ {
 			return $mol_ts_exports(file.text())
 		}
 
-		// обогащает changed их прямыми и косвенными reverse deps-ами
-		// может быть псевдосинхронным
+		protected path_diag(path: string) {
+			const file = this.$.$mol_file.absolute(path)
+			return ! file ? null : this.diags.get(file)
+		}
+
+		// Обогащает rediagnoze (изменённые/новые файлы) их прямыми и косвенными reverse deps-ами.
+		// Возвращает null, если замыкание превысило max_changed_diags — тогда нужен полный перезапрос roots.
 		//
 		// Перебор всех diags внутри цикла выгоден для обычного профиля работы в VSCode:
 		// программист обычно меняет один файл, поэтому один changed даёт ~N дешёвых сканов
-		// текста (порядка микросекунд на файл), а полный перезапрос diagnostic стоил бы
-		// миллисекунды на каждый файл. Для массовых изменений diag_task заранее
+		// текста (порядка микросекунд на файл), а полный перезапрос диагностики стоил бы
+		// миллисекунды на каждый файл. Для массовых изменений diag_diff заранее
 		// переключается на полный перезапрос, не вызывая reverse_deps_enrich.
 		//
-		// Оценка сложности: N = diags.size, K = итоговый размер changed
-		// (изменённые + найденные прямые/косвенные зависимости, K <= N),
+		// Оценка сложности: N = diags.size, K = итоговый размер rediagnoze
+		// (изменённые/новые + найденные прямые/косвенные зависимости, K <= N),
 		// T = число идентификаторов в файле.
 		// Внешний while выполняется K раз и на каждой итерации перебирает все N diag-ов:
-		// O(K * N) проверок need_rdeps. Каждый ещё не помеченный diag может заново
+		// O(K * N) проверок checked.has(path). Каждый ещё не помеченный diag может заново
 		// сканироваться по идентификаторам на нескольких итерациях, поэтому худший случай —
 		// O(K * N * T_max) (в среднем O(K * N * T_avg));
 		// частый случай одного changed без зависимостей — O(N * T_avg).
-		// Память: O(N) для changed в худшем случае + кэш exports в diag-ах.
+		// Память: O(N) для rediagnoze в худшем случае + кэш exports в diag-ах.
 		//
 		// Если замыкание разрастается больше max_changed_diags, обход прерывается:
 		// дальнейшие итерации всё равно дадут почти все diag-и, но каждая из них
 		// стоит O(N * T_avg), что уже дороже полного перезапроса диагностики.
-		reverse_deps_enrich(changed: $mol_ts_diag[]) {
+		reverse_deps_enrich(rediagnoze: string[]) {
 			const diags = this.diags
 			const max_changed_diags = this.max_changed_diags()
-			// changed расширяем на месте: найденные зависимости дописываются в конец
+			// rediagnoze расширяем на месте: найденные зависимости дописываются в конец
 			// и тоже попадают в обход, чтобы найти косвенные reverse deps
 			let index = 0
-			while (index < changed.length) {
-				const changed_diag = changed[index++]
+			const checked = new Set(rediagnoze)
+			while (index < rediagnoze.length) {
+				const changed_diag = this.path_diag(rediagnoze[index++])
+				if (! changed_diag) continue
 				// старые exports хранятся в diag с прошлой проверки (null — ещё не сохранялись),
 				// новые считаем по актуальному тексту файла
 				const old_names = changed_diag.exports
@@ -189,36 +186,36 @@ namespace $ {
 				// ищем среди всех diag-ов файлы, которые ссылаются
 				// на старые или новые экспорты changed_diag.file
 				for (const diag of diags.values()) {
-					// need_rdeps=false значит, что файл уже добавлен или изначально изменён
+					const path = diag.file.path()
 					// так же защищает от повторной обработки циклов
-					if (! diag.need_rdeps) continue
 					if (diag === changed_diag) continue
+					if (checked.has(path)) continue
 
 					// ищем идентификаторы из exports, чтобы не словить совпадение по подстроке
 					for (const match of diag.identifiers()) {
 						const name = match[0]
 						if (! new_names.has(name) && ! old_names?.has(name)) continue
 
-						diag.need_rdeps = false
-						changed.push(diag)
+						checked.add(path)
+						rediagnoze.push(path)
 
-						if (changed.length > max_changed_diags) return
+						if (rediagnoze.length > max_changed_diags) return null
 						break
 					}
 				}
 
 				// обновляем кэш exports только после того, как по старым именам
-				// нашли всех зависимых и добавили их в changed
+				// нашли всех зависимых и добавили их в rediagnoze
 				changed_diag.exports = new_names
 			}
+			return rediagnoze
 		}
 
 		// после этого числа изменённых diag-ов дешевле перепроверить все,
 		// чем продолжать enrichment и запрашивать диагностику по частям
-		// Почему 100: бенч на этом репо (~1.9к .ts) — скан идентификаторов ~11–22 мкс/файл
-		// (весь репо ~20–40 мс), а textDocument/diagnostic ~0.5–2 мс/файл
-		// (полный перезапрос 2к файлов ~4 с; синтетический warm-бенч ~0.1 мс/файл);
-		// break-even ~10–100 changed, 100 — с запасом в сторону enrichment.
+		// Почему 300: бенч на этом репо (~1.9к .ts) — скан идентификаторов ~11–22 мкс/файл
+		// (весь репо ~20–40 мс), а полный перезапрос всех roots заметно дороже;
+		// break-even ~10–100 changed, 300 — с запасом в сторону enrichment.
 		// Профиль зависимостей (исходники без generated/.d.ts, ~1.2к файлов):
 		// экспортируют имена ~640 файлов; прямых зависимых в среднем ~3,
 		// медиана 0, p90 5, p99 39; хабы — $mol_object (~356), $mol_mem (~270),
@@ -226,182 +223,156 @@ namespace $ {
 		// p90 ~100, максимум ~790, глубина цепочек до 8 (p90 — 6).
 		max_changed_diags() { return 300 }
 
-		protected ts_config_uri() { return $mol_ts_diag_uri(this.ts_config_path()) }
+		@ $mol_mem
+		protected diag_diff() {
+			this.config()
+			this.api()
+			this.snap_ver()
 
-		protected async diag_task() {
+			const diags = this.diags
+			const diff = new $mpk_ts_lsp_diff
+
+			for (const diag of diags.values()) {
+				const file = diag.file
+				const path = file.path()
+
+				if (diag.usages <= 0) {
+					diff.deleted.push(path)
+					continue
+				}
+
+				const current_version = file.version()
+				file.text()
+
+				diff.roots.push(path)
+				if (diag.version === current_version) continue
+
+				if (diag.version === 0) diff.created.push(path)
+				else diff.changed.push(path)
+			}
+
+			const max = Math.min(this.max_changed_diags(), diags.size)
+			const changed_created_len = diff.changed.length + diff.created.length
+			// диагностика всех roots через Program дорогая, поэтому если изменилась только часть файлов,
+			// перепроверяем изменившиеся/новые и их прямые/косвенные reverse deps
+			if (changed_created_len > 0 && changed_created_len < max) {
+				const started_deps = Date.now()
+				diff.rediagnoze = this.reverse_deps_enrich([ ... diff.changed, ... diff.created ])
+				diff.duration = Date.now() - started_deps
+			}
+
+			if (! diff.rediagnoze) {
+				diff.rediagnoze = changed_created_len ? diff.roots : []
+				// при полной перепроверке roots обновляем кэш exports у изменившихся/новых файлов,
+				// чтобы он был актуален для следующего запуска; если изменений нет, rediagnoze пуст
+
+				for (const path of diff.changed) {
+					const diag = this.path_diag(path)
+					if ( diag ) diag.exports = this.exports(diag.file)
+				}
+
+				for (const path of diff.created) {
+					const diag = this.path_diag(path)
+					if ( diag ) diag.exports = this.exports(diag.file)
+				}
+			}
+
+			return diff
+		}
+
+		protected async diag_task({ roots, changed, created, deleted, rediagnoze, duration }: $mpk_ts_lsp_diff) {
 			this.$.$mol_log3_come({
 				place: `${this}.diag_task()`,
 				message: 'Start',
 			})
 
-			const process = this.process()
 			const diags = this.diags
 			const started = Date.now()
 
-			this.remove_frame?.destructor()
-			this.remove_frame = null
+			const program = await this.program_update({ roots, changed, created, deleted })
 
-			const changed_diags = [] as $mol_ts_diag[]
-			let added = 0
-			let removed = 0
-			let invalidated = 0
-			for (const diag of diags.values()) {
-				const file = diag.file
-				const current_version = file.version()
-				diag.need_rdeps = true
+			const semantics = ! rediagnoze?.length ? [] : await program?.getSemanticDiagnostics(rediagnoze) ?? []
 
-				if (diag.usages <= 0) {
-					diags.delete(file)
-					removed++
-				}
-				if (diag.version === current_version) continue
-				if (diag.version === 0) added++
-				diag.need_rdeps = false
-				invalidated++
-				changed_diags.push(diag)
+			// suggestions собираем, чтобы в редких случаях получить ворнинги при сборке
+			const hints = ! rediagnoze?.length ? [] : await program?.getSuggestionDiagnostics(rediagnoze) ?? []
+
+			for (const path of rediagnoze ?? []) {
+				const diag = this.path_diag(path)
+				if (! diag ) continue
+				diag.rechecked()
+				this.error_diags.delete(diag)
+				this.hint_diags.delete(diag)
 			}
 
-
-			if (diags.size === 0 || added || removed) {
-				// если есть изменеия в составе файлов - подменяем tsconfig.json
-				// иначе lsp будет сканить весь корень в соответствии с оригинальным tsconfig.json
-				// даже при получении диагностики одного файла - это будет долго ~3сек на один запрос diagnostics
-
-				const uri = this.ts_config_uri()
-				const root = this.$.$mol_file.relative(this.root())
-				const config = diags.size === 0 ? null : await $mol_wire_async(this).config()
-				// diags — это файлы слайса, а не проекта TS: в них могут попасть файлы вне tsconfig
-				// (например mam.ts и mam.d.ts). Если включить их в overlay files, tsc начнёт
-				// считать их корневыми и упадёт с дублями объявлений, поэтому пересекаем
-				// состав слайса с исходным списком файлов проекта.
-				const known = new Set<string>(config?.fileNames)
-				const files = [] as string[]
-
-				for (const file of diags.keys()) {
-					if (! known.has(file.path())) continue
-					files.push(file.relate(root))
-				}
-
-				if (files.length === 0 && this.config_version) {
-					process.notify('textDocument/didClose', { textDocument: { uri } })
-					this.config_version = 0
-				} else if (files.length && config) {
-					const text = JSON.stringify({ ... config.raw ?? { compilerOptions: config.options }, include: undefined, exclude: undefined, files })
-					const version = ++ this.config_version
-					if (version <= 1) process.notify('textDocument/didOpen', { textDocument: { uri, version, languageId: 'json', text } })
-					else process.notify('textDocument/didChange', { textDocument: { uri, version }, contentChanges: [ { text } ] })
-				}
-
+			for (const path of deleted) {
+				const diag = this.path_diag(path)
+				if (! diag ) continue
+				diags.delete(diag.file)
+				this.error_diags.delete(diag)
+				this.hint_diags.delete(diag)
 			}
 
-			changed_diags.length && process.notify('workspace/didChangeWatchedFiles', {
-				changes: changed_diags.map(diag => ({
-					uri: diag.uri(),
-					type: diag.file.version() ? Change_type.changed : Change_type.deleted
-				}))
-			})
-
-			let reverse_deps_duration = 0
-
-			// запрашивать textDocument/diagnostic для всех файлов дорого (2к файлов: 4с на ts7)
-			// если часть поменялась - нужно запросить textDocument/diagnostic у поменявшихся и зависимых от них прямо или косвенно
-			if (changed_diags.length && changed_diags.length <= this.max_changed_diags()) {
-				const started_deps = Date.now()
-				await $mol_wire_async(this).reverse_deps_enrich(changed_diags)
-				reverse_deps_duration = Date.now() - started_deps
+			for (const raw of semantics) {
+				if (! raw.fileName ) continue
+				const diag = this.path_diag(raw.fileName)
+				if (! diag ) continue
+				this.error_diags.add(diag)
+				diag.errors($mol_ts_diag_item_from_ts(raw))
 			}
 
-			let changed: MapIterator<$mol_ts_diag> | readonly $mol_ts_diag[] = changed_diags
-			if (changed_diags.length > this.max_changed_diags()) {
-				// все diag-и будут перепроверены, поэтому старые exports уже не нужны;
-				// обновляем их только у изменившихся файлов, чтобы кэш был актуален для следующего запуска
-				for (const diag of changed_diags) diag.exports = this.exports(diag.file)
-				changed = diags.values()
+			for (const raw of hints) {
+				if (! raw.fileName ) continue
+				const diag = this.path_diag(raw.fileName)
+				if (! diag ) continue
+				this.hint_diags.add(diag)
+				diag.hints($mol_ts_diag_item_from_ts(raw))
 			}
-
-			const request = (diag: $mol_ts_diag) => process.request_async(
-				'textDocument/diagnostic',
-				{ textDocument: { uri: diag.uri() }, previousResultId: diag.result_id }
-			) as Promise<$mol_ts_diag_patch>
-
-			let batch = [] as $mol_ts_diag[]
-
-			const flush = async () => {
-				const patches = await Promise.all(batch.map(request))
-				for (let i = 0; i < batch.length; i++) {
-					const diag = batch[i]
-					const patch = patches[i]
-
-					diag.version = diag.file.version()
-
-					if (patch.kind === 'unchanged') continue
-
-					diag.result_id = patch.resultId
-
-					diag.items(patch.items)
-				}
-				batch = []
-			}
-
-			let diagnozed = 0
-			for (const diag of changed) {
-				if (! diags.has(diag.file)) continue
-				diagnozed++
-				batch.push(diag)
-				if (batch.length < 100) continue
-				await flush()
-			}
-
-			batch.length && await flush()
 
 			this.$.$mol_log3_done({
 				place: `${this}.diag_task()`,
 				message: 'Done',
 				overall_duration: `${Date.now() - started}ms`,
-				reverse_deps_duration,
-				total: diags.size,
-				added,
-				removed,
-				invalidated,
-				diagnozed
+				diff_duration: duration,
+				roots: diags.size,
+				changed: changed.length,
+				created: created.length,
+				deleted: deleted.length,
+				rediagnoze: rediagnoze?.length ?? 0,
 			})
-
-			return null
 		}
 
-		protected barrier = null as null | Promise<unknown>
-		async diag_serial() {
-			try { await this.barrier } catch {}
-			return this.barrier = this.diag_task()
-		}
-
-		@ $mol_mem
-		protected diag() {
-			this.started()
-			this.snap_ver()
-			// прогрев sync wire API до входа в async diag_task
-			this.config()
-
+		protected barrier = Promise.resolve()
+		async diag_serial(diff: ReturnType<typeof this.diag_diff>) {
 			this.remove_frame?.destructor()
 			this.remove_frame = null
 
-			$mol_wire_sync(this).diag_serial()
+			let barrier
+			do {
+				barrier = this.barrier
+				try { await barrier } catch {}
+			} while( barrier !== this.barrier )
 
-			const errors = [] as $mol_ts_diag[]
-			const hints = [] as $mol_ts_diag[]
-
-			for (const diag of this.diags.values()) {
-
-				try { diag.file.version() } catch (e) {
-					if ($mol_promise_like(e)) $mol_fail_hidden(e)
-					this.$.$mol_fail_log(e)
-				}
-
-				if (diag.has_error()) errors.push(diag)
-				else hints.push(diag)
+			try {
+				return await (this.barrier = this.diag_task(diff))
+			} finally {
+				// diff больше не нужен (никто, кроме экшена diag_serial не юзал), освобождаем память
+				diff.free()
 			}
+		}
 
-			return { errors, hints }
+		protected error_diags = new Set<$mol_ts_diag>()
+		protected hint_diags = new Set<$mol_ts_diag>()
+
+		@ $mol_mem
+		protected diag() {
+			// нужно подписаться на изменения в file.text/version, поэтому diag_diff нельзя класть за action или за async
+			// Если итерировать в diag_task, то не подпишется - т.к. он async action
+			// Если не класть за mem - сломается идемпотентность, т.к. diag перезапускается после резолва diag_serial
+			const diff = this.diag_diff()
+			if (diff.changed.length || diff.created.length || diff.deleted.length) $mol_wire_sync(this).diag_serial(diff)
+			else diff.free()
+			// здесь нельзя вызывать псевдосинхронный код, т.к. diff уже очищен
+			return { errors: [ ... this.error_diags ], hints: [ ... this.hint_diags ] }
 		}
 
 		errors() { return this.diag().errors }
@@ -423,9 +394,11 @@ namespace $ {
 			const ts = this.ts()
 			const pipe = this.pipe()
 			const api = $mol_wire_sync(ts.API).fromLSPConnection({ pipe })
-			return Object.assign(api, {
-				destructor: () => { api.close().catch(error => this.$.$mol_fail_log(error)) },
-			})
+			this.snapshot?.dispose().catch($mol_fail_log)
+			this.snapshot = null
+			this.program_id = null
+
+			return Object.assign(api, { destructor: () => api.close().catch($mol_fail_log) })
 		}
 
 		auto() {
@@ -435,35 +408,45 @@ namespace $ {
 		@ $mol_mem
 		protected api() { return $mol_wire_sync(this.api_async()) }
 
-		@ $mol_mem
-		protected snap() {
-			this.snap_ver()
-			const snap = this.api().getCurrentLanguageServerSnapshot()
-			return Object.assign(snap, {
-				destructor: () => { snap.dispose().catch(error => this.$.$mol_fail_log(error)) },
-			})
-		}
+		protected snapshot = null as null | ReturnType<ReturnType<typeof this.api>['createSnapshot']>
 
-		@ $mol_mem
-		protected project() {
-			const snap = this.snap()
-			const path = this.ts_config_path()
-			const project = this.snap().getConfiguredProject(path)
-			if (! project) throw new Error('LSP project not ready', { cause: { snap, path }})
-			return Object.assign(project, { destructor: () => project?.dispose() })
-		}
+		protected program_id = null as null | NonNullable<ReturnType<ReturnType<typeof this.api>['createSnapshot']>['operation']['createdPrograms']>[number]['id']
 
-		@ $mol_mem
-		protected program() {
-			const program = this.project().program
-			return Object.assign($mol_wire_sync(program), {
-				destructor: () => { program.dispose().catch(error => this.$.$mol_fail_log(error)) },
-			})
-		}
+		protected async program_update({ roots: rootFiles, changed, created, deleted }: {
+			roots: readonly string[]
+			changed?: string[]
+			created?: string[]
+			deleted?: string[]
+		}) {
+			const api = this.api_async()
+			const current = this.snapshot
+			const compilerOptions = this.config().options
+			const id = this.program_id
 
-		@ $mol_action
-		diag_ts(files: readonly string[]) {
-			return this.program().getSemanticDiagnostics(files.map(name => ({ uri: $mol_ts_diag_uri(name)})))
+			let next, program
+
+			if (current && id) {
+				next = ! rootFiles.length
+					? null
+					: ! changed?.length && ! created?.length && ! deleted?.length
+						? current
+						: await current.update({
+							reconfigurePrograms: [{ id, rootFiles, compilerOptions }],
+							fileNotifications: { changed, created, deleted },
+						})
+				program = next?.getProgram(id) ?? null
+			} else {
+				next = ! rootFiles.length ? null : await api.createSnapshot({
+					createPrograms: [{ rootFiles, compilerOptions }]
+				})
+				program = next?.operation?.createdPrograms?.[0] ?? null
+			}
+
+			if (current !== next) current?.dispose().catch($mol_fail_log)
+			this.snapshot = next
+
+			this.program_id = ! next ? null : program?.id ?? null
+			return program
 		}
 
 		ts_config_path() {
@@ -472,7 +455,6 @@ namespace $ {
 
 		@ $mol_mem
 		config() {
-			this.snap_ver()
 			const parsed = this.api().parseConfigFile(this.ts_config_path())
 			if (parsed.errors.length) {
 				const cause = parsed.errors.map(diag => this.$.$mol_ts_diag_item_from_ts(diag))
@@ -539,7 +521,7 @@ namespace $ {
 		}
 
 
-		// @return выходной массив такой же длинны как и files с соответствующими значениями
+		// @return выходной массив такой же длины как и files с соответствующими значениями
 		transpile(files: readonly $mol_file[], is_module?: boolean) {
 			return $mol_wire_sync(this).transpile_async(files, is_module)
 		}
@@ -555,6 +537,27 @@ namespace $ {
 
 	function error_proxy(error: Error) {
 		return new Proxy({}, { get() { $mol_fail_hidden(error) }})
+	}
+
+	export class $mpk_ts_lsp_diff extends $mol_object {
+		constructor(
+			readonly created = [] as string[],
+			readonly deleted = [] as string[],
+			readonly changed = [] as string[],
+			readonly roots = [] as string[],
+			public rediagnoze = null as null | string[],
+			public duration = 0
+
+		) { super() }
+
+
+		free() {
+			this.created.length = 0
+			this.deleted.length = 0
+			this.changed.length = 0
+			this.roots.length = 0
+			if (this.rediagnoze) this.rediagnoze.length = 0
+		}
 	}
 
 }
