@@ -93,7 +93,7 @@ namespace $ {
 		// вызывающая сторона должна получить список всех ts-ок бандла внутри mem-метода и вызвать add
 		// если started() поменялся, она повторит эту логику, т.е. diags будет всегда актуальный
 		@ $mol_action
-		protected usages_add(files: readonly $mol_file[]) {
+		protected usages_add(files: Iterable<$mol_file>) {
 			const diags = this.diags
 			let changed = 0
 
@@ -118,7 +118,7 @@ namespace $ {
 
 		protected remove_frame = null as null | $mol_after_frame
 
-		usages_remove(files: readonly $mol_file[]) {
+		usages_remove(files: Iterable<$mol_file>) {
 			const diags = this.diags
 			let changed = false
 
@@ -359,6 +359,7 @@ namespace $ {
 				return await (this.barrier = this.diag_task(diff))
 			} finally {
 				// diff больше не нужен (никто, кроме экшена diag_serial не юзал), освобождаем память
+				// иначе закэшится в mem в diag_diff который нужен для снижения стоимости async рестарта в diag
 				diff.free()
 			}
 		}
@@ -531,10 +532,10 @@ namespace $ {
 		}
 
 		// mem_key будет не экономичен по памяти тут
-		slice_make(sources: readonly $mol_file[]) {
+		slice_make(sources: Iterable<$mol_file>) {
 			this.started()
 
-			// Парсер tsconfig.json при формировании fileNames (rootFiles для createSnapshot) не влючает foo.d.ts, если рядом есть foo.ts
+			// Парсер tsconfig.json при формировании fileNames (rootFiles для createSnapshot) не включает foo.d.ts, если рядом есть foo.ts
 			// rootFiles для createSnapshot мы собираем сами из sources, которые передаются в slice_make
 			//
 			// В них могут быть оба файла — foo.ts и foo.d.ts, что может дать дубли глобальных объявлений (TS2451/TS2300)
@@ -543,12 +544,16 @@ namespace $ {
 			// Перечитывать конфиг на каждый новый список файлов дорого из-за IPC
 			// Поэтому this.config().fileNames использовать нельзя: config() закэширован,
 			// его fileNames остаются от первой версии (и мы их обнуляем)
-			const paths = new Set(sources.map(src => src.path()))
-			const filtered = sources.filter(src => {
-				const path = src.path()
-				const source = path.replace(/\.d\.(ts|mts|cts)$/, '.$1')
-				return source === path || ! paths.has(source)
-			})
+			const filtered = new Set(sources)
+			for (const file of sources) {
+				const path = file.path()
+				const source_path = path.replace(/\.d\.(ts|mts|cts)$/, '.$1') // удаляем .d
+				if (source_path === path) continue // это не d.ts
+				// source_path === path - это не d.ts
+				// надо удалить d.ts, если есть ts аналогичный
+				const source = this.$.$mol_file.absolute(path)
+				filtered.has(source) && filtered.delete(file)
+			}
 			const slice = new this.$.$mol_ts_slice(filtered, this)
 			this.usages_add(filtered)
 			return slice
