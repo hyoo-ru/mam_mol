@@ -26,18 +26,6 @@ namespace $ {
 			return null
 		}
 
-		protected memory_report() {
-			const mem = process.memoryUsage()
-			const mb = (bytes: number) => Math.round(bytes / 1024 / 1024)
-			return {
-				mem_rss_mb: mb(mem.rss),
-				mem_heap_used_mb: mb(mem.heapUsed),
-				mem_heap_total_mb: mb(mem.heapTotal),
-				mem_external_mb: mb(mem.external),
-				mem_buffers_mb: mb(mem.arrayBuffers),
-			}
-		}
-
 		@ $mol_mem
 		protected started() {
 			const process = this.process()
@@ -124,7 +112,6 @@ namespace $ {
 				place: `${this}.usages_add`,
 				message: 'Added',
 				count,
-				... this.memory_report(),
 			})
 			this.snap_ver(null)
 		}
@@ -304,7 +291,6 @@ namespace $ {
 			this.$.$mol_log3_come({
 				place: `${this}.diag_task()`,
 				message: 'Start',
-				... this.memory_report(),
 			})
 
 			rediagnoze = rediagnoze ?? []
@@ -364,7 +350,6 @@ namespace $ {
 				diagnozed: rediagnoze?.length ?? 0,
 				errors: this.error_diags.size,
 				hints: this.hint_diags.size,
-				... this.memory_report(),
 			})
 		}
 
