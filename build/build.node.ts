@@ -116,9 +116,10 @@ namespace $ {
 			return []
 
 		}
-	
-		@ $mol_mem_key
-		view_tree_text(path: string) {
+
+		// не переиспользуется, поэтому кэшить тяжелый ast в mem не надо
+		// редко когда смена text на view tree не приведет смене js и d.ts
+		protected view_tree_text(path: string) {
 			const source = $mol_file.absolute( path )
 			const tree = this.$.$mol_tree2_from_string( source.text(), source.relate( this.root() ) )
 
