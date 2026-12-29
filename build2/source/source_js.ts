@@ -16,8 +16,13 @@ namespace $ {
 
 			if( event.path !== undefined ) {
 				const dep = this.path_resolve( event.path )
+				if( event.path[ 0 ] !== '.' ) {
+					if( dep ) deps.push( dep )
+					return deps
+				}
+				deps.push( this.lookup( path ) )
 				if( dep ) deps.push( dep )
-				if( event.path[ 0 ] !== '.' ) return deps
+				return deps
 			}
 
 			deps.push( this.lookup( path ) )

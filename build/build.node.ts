@@ -473,7 +473,7 @@ namespace $ {
 
 		@ $mol_mem
 		ensurer() {
-			return this.$.$mol_build_ensure.make({
+			return this.$.$mol_ts_ensure.make({
 				root: () => this.root(),
 				interactive: () => this.interactive(),
 				pull_timeout_default: () => this.pull_timeout(),

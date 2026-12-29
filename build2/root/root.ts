@@ -119,7 +119,7 @@ namespace $ {
 
 		@ $mol_mem
 		protected ensurer() {
-			return this.$.$mol_build_ensure.make({
+			return this.$.$mol_ts_ensure.make({
 				root: () => this.dir(),
 				interactive: () => this.interactive(),
 				pull_timeout_default: () => this.pull_timeout_default(),
@@ -166,10 +166,16 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		checker() {
-			return this.$.$mol_ts_host.make({
+		lsp() {
+			return this.$.$mol_ts_lsp.make({
 				root: () => this.dir().path(),
 			})
+		}
+
+		@ $mol_mem
+		auto() {
+			this.lsp().auto()
+			return null
 		}
 
 	}

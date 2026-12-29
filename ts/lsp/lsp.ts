@@ -410,7 +410,7 @@ namespace $ {
 			this.snapshot = null
 			this.program_id = null
 
-			return Object.assign(api, { destructor: () => api.close().catch($mol_fail_log) })
+			return Object.assign(api, { destructor: () => { api.close().catch($mol_fail_log) } })
 		}
 
 		auto() {

@@ -43,7 +43,7 @@ namespace $ {
 			const source = this.source()
 
 			const is_module = this.root().source([ this.$.$mol_build2_source_ts, source ])?.module()
-			return this.root().checker().transpiled(source)
+			return this.root().lsp().transpile([ source ], is_module )[0]
 		}
 		
 	}

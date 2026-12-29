@@ -2,7 +2,7 @@ namespace $ {
 
 	async function artifacts( name: string, Bundle: typeof $mol_build2_bundle, Slice: typeof $mol_build2_package_slice ) {
 		const root = new $mol_build2_root
-		const ensure = new $mol_build_ensure
+		const ensure = new $mol_ts_ensure
 		ensure.ensure = ()=> false
 		const root_any = root as any
 		root_any.ensurer = $mol_const( ensure )
@@ -12,7 +12,7 @@ namespace $ {
 
 	function npm_pack( name: string ) {
 		const root = new $mol_build2_root
-		const ensure = new $mol_build_ensure
+		const ensure = new $mol_ts_ensure
 		ensure.ensure = ()=> false
 		const root_any = root as any
 		root_any.ensurer = $mol_const( ensure )

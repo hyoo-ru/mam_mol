@@ -1,10 +1,10 @@
 namespace $ {
-	export interface $mol_build_ensure_plugin {
+	export interface $mol_ts_ensure_plugin {
 		ensure(path: string): boolean
 		version(path: string): $mol_semver | null
 	}
 
-	export class $mol_build_ensure extends $mol_object {
+	export class $mol_ts_ensure extends $mol_object {
 		root() { return $mol_file.absolute('') }
 
 		interactive() { return process.stdout.isTTY }
@@ -32,8 +32,8 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		ensurer_git(): $mol_build_ensure_plugin {
-			return this.$.$mol_build_ensure_git.make({
+		ensurer_git(): $mol_ts_ensure_plugin {
+			return this.$.$mol_ts_ensure_git.make({
 				root: () => this.root(),
 				meta: path => this.meta(path),
 				pull_timeout: () => this.pull_timeout(),
@@ -42,8 +42,8 @@ namespace $ {
 		}
 
 		@ $mol_mem
-		ensurer_fallback(): $mol_build_ensure_plugin {
-			return this.$.$mol_build_ensure_npm.make({
+		ensurer_fallback(): $mol_ts_ensure_plugin {
+			return this.$.$mol_ts_ensure_npm.make({
 				root: () => this.root(),
 			})
 		}
@@ -52,7 +52,7 @@ namespace $ {
 		ensurers() {
 			return [
 				this.ensurer_git()
-			] as readonly ($mol_build_ensure_plugin | null)[]
+			] as readonly ($mol_ts_ensure_plugin | null)[]
 		}
 
 		@ $mol_mem_key

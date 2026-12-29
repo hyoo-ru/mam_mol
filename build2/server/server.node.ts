@@ -312,6 +312,7 @@ namespace $ {
 		}
 
 		override _auto() {
+			this.builder().auto()
 			this.slave()._auto()
 			this.repl()._auto()
 			this.watch()._auto()

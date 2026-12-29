@@ -12,17 +12,9 @@ namespace $ {
 
 			const checker_slice = this.ts_paths( slice )
 
-			const changes = checker_slice.diag()
-			
-			for( const src of checker_slice.sources() ) {
-				const path = src.path()
-				if( /\.d\.ts/.test( path ) ) continue
-				const file = this.$.$mol_file.absolute( path )
-
-				this.root().convert([ this.$.$mol_build2_convert_ts, file ])?.transpile_out()
-			}
-
-			const errors = Object.values(changes?.errors ?? {}).flatMap(error_message => error_message.map(m => new Error( m ))) ?? []
+			const errors = checker_slice.errors().flatMap( diag => diag.errors().map(
+				item => new Error( this.$.$mol_ts_diag_format( diag.file.path(), item ) )
+			) )
 
 			this.log( target, Date.now() - start )
 			
@@ -59,7 +51,7 @@ namespace $ {
 
 			}
 
-			return this.root().checker().slice_make(sources)
+			return this.root().lsp().slice_make(sources)
 		}
 
 	}

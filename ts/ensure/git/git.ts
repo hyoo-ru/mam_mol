@@ -1,5 +1,5 @@
 namespace $ {
-	export class $mol_build_ensure_git extends $mol_build_ensure_vcs {
+	export class $mol_ts_ensure_git extends $mol_ts_ensure_vcs {
 		override vcs_type() { return 'git' }
 		override root_repo() { return 'https://github.com/hyoo-ru/mam.git' }
 
@@ -36,7 +36,7 @@ namespace $ {
 		protected override update(dir: string) {
 			if (this.submodules().has(dir)) {
 				this.$.$mol_log3_rise({
-					place: '$mol_build_ensure_git.update()',
+					place: '$mol_ts_ensure_git.update()',
 					message: 'Submodule detected, no git pull',
 					dir,
 				})

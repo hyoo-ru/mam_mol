@@ -23,7 +23,7 @@ namespace $ {
 
 		async 'plugin generates sources for the bundle'() {
 			const root = new $mol_build2_root
-			const ensure = new $mol_build_ensure
+			const ensure = new $mol_ts_ensure
 			ensure.ensure = ()=> false
 			const root_any = root as any
 			root_any.ensurer = $mol_const( ensure )
