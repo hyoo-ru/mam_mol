@@ -50,6 +50,12 @@ namespace $ {
 			if( virt ) return next ?? null
 			if (next) return next
 
+			const factory = this.constructor as typeof $mol_file_base
+			// оптимизация, что б зашедуленый flush на следующих тиках не вызвал reset и не менял версию
+			// (версия от события вотчера всегда меняется, что б не залипало на low res mtime fs)
+			// т.к. накопленный changed стал не актуальный, stat сбросили как-то иначе
+			if (factory.watching) factory.changed.delete(this)
+
 			return this.info(path)
 		}
 

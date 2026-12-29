@@ -36,7 +36,7 @@ namespace $ {
 				rootUri,
 				capabilities: {
 					workspace: {
-						// LSP-уведомления об изменении файлов не используются: версии файлов отслеживаются через file.version
+						// LSP-уведомления об изменении файлов не используются: изменения отслеживаются через file.text
 						didChangeWatchedFiles: { dynamicRegistration: false },
 					},
 					textDocument: {
@@ -49,13 +49,6 @@ namespace $ {
 				},
 			})
 			process.notify('initialized')
-
-			this.$.$mol_log3_rise({
-				place: `${this}.started`,
-				message: 'initialized',
-				processId,
-				rootUri,
-			})
 
 			this.diags.clear()
 			this.error_diags.clear()
@@ -83,7 +76,8 @@ namespace $ {
 
 		@ $mol_mem
 		protected snap_ver(reset?: null): number {
-			this.$.$mol_file.absolute(this.ts_config_path()).text() // подписка на tsconfig.json для инвалидации diag_diff
+			this.remove_frame?.destructor()
+			this.remove_frame = null
 			return 1 + ($mol_wire_probe(() => this.snap_ver()) ?? -1)
 		}
 
@@ -95,24 +89,30 @@ namespace $ {
 		@ $mol_action
 		protected usages_add(files: Iterable<$mol_file>) {
 			const diags = this.diags
-			let changed = 0
+			let count = 0
 
 			for (const file of files) {
 				let diag = diags.get(file)
-				if (! diag) diags.set(file, diag = new $mol_ts_diag(file))
+				if (! diag) {
+					diags.set(file, diag = new $mol_ts_diag(file))
+					count++
+				} else if (diag.usages === 0) {
+					// удалили файл (usages === 0), запустили diag_task, не дождавшись его конца добавили тот же файл обратно
+					// без этого инкремента не произойдет смена snap_ver и перезапуска diag_task с возвращенным файлом
+					count++
+				}
+
+				// если еще выполняется diag_task, он уже мог захватить файл в deleted — usages всё равно увеличиваем
 				diag.usages++
-				changed++
 			}
 
-			if (changed) {
-				this.$.$mol_log3_rise({
-					place: `${this}.usages_add`,
-					message: 'Added',
-					changed,
-				})
-			}
+			if (! count) return
 
-			if (! changed ) return
+			this.$.$mol_log3_rise({
+				place: `${this}.usages_add`,
+				message: 'Added',
+				count,
+			})
 			this.snap_ver(null)
 		}
 
@@ -120,20 +120,26 @@ namespace $ {
 
 		usages_remove(files: Iterable<$mol_file>) {
 			const diags = this.diags
-			let changed = false
+			let count = 0
 
 			for (const file of files) {
 				const diag = diags.get(file)
 				if (! diag?.usages) continue
 				diag.usages--
-				changed = true
+				// diff меняется только когда diag становится неиспользуемым
+				if (diag.usages === 0) count++
 			}
-			if (! changed) return
+			if (! count) return
+			this.$.$mol_log3_rise({
+				place: `${this}.usages_remove`,
+				message: 'Removed',
+				count,
+			})
 			this.remove_frame ??= new $mol_after_frame(() => this.snap_ver(null))
 		}
 
-		exports(file: $mol_file) {
-			return $mol_ts_exports(file.text())
+		exports(diag: $mol_ts_diag) {
+			return $mol_ts_exports(diag.text ?? '')
 		}
 
 		protected path_diag(path: string) {
@@ -176,7 +182,7 @@ namespace $ {
 				// старые exports хранятся в diag с прошлой проверки (null — ещё не сохранялись),
 				// новые считаем по актуальному тексту файла
 				const old_names = changed_diag.exports
-				const new_names = this.exports(changed_diag.file)
+				const new_names = this.exports(changed_diag)
 
 				if (! old_names?.size && ! new_names.size) {
 					changed_diag.exports = new_names
@@ -241,13 +247,14 @@ namespace $ {
 					continue
 				}
 
-				const current_version = file.version()
-				file.text()
+				const current_text = file.text()
+				const prev_text = diag.text
 
 				diff.roots.push(path)
-				if (diag.version === current_version) continue
+				if (prev_text === current_text) continue
 
-				if (diag.version === 0) diff.created.push(path)
+				diag.text = current_text
+				if (prev_text === null) diff.created.push(path)
 				else diff.changed.push(path)
 			}
 
@@ -268,12 +275,12 @@ namespace $ {
 
 				for (const path of diff.changed) {
 					const diag = this.path_diag(path)
-					if ( diag ) diag.exports = this.exports(diag.file)
+					if ( diag ) diag.exports = this.exports(diag)
 				}
 
 				for (const path of diff.created) {
 					const diag = this.path_diag(path)
-					if ( diag ) diag.exports = this.exports(diag.file)
+					if ( diag ) diag.exports = this.exports(diag)
 				}
 			}
 
@@ -309,7 +316,7 @@ namespace $ {
 
 			for (const path of deleted) {
 				const diag = this.path_diag(path)
-				if (! diag ) continue
+				if (! diag || diag.usages > 0 ) continue
 				diags.delete(diag.file)
 				this.error_diags.delete(diag)
 				this.hint_diags.delete(diag)
@@ -371,7 +378,7 @@ namespace $ {
 
 		@ $mol_mem
 		protected diag() {
-			// нужно подписаться на изменения в file.text/version, поэтому diag_diff нельзя класть за action или за async
+			// нужно подписаться на изменения в file.text, поэтому diag_diff нельзя класть за action или за async
 			// Если итерировать в diag_task, то не подпишется - т.к. он async action
 			// Если не класть за mem - сломается идемпотентность, т.к. diag перезапускается после резолва diag_serial
 			const diff = this.diag_diff()

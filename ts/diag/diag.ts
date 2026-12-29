@@ -53,11 +53,12 @@ namespace $ {
 			readonly file: $mol_file,
 			public result_id: string | undefined = undefined,
 			public usages = 0,
-			public version: number | bigint = 0
+			// file.text() нужно запомнить на момент diag_diff, чтобы отслеживать изменения
+			// и не запускать повторную диагностику для того же текста
+			public text: string | null = null,
 		) { super() }
 
 		rechecked() {
-			this.version = this.file.version()
 			this.hints(null)
 			this.errors(null)
 		}

@@ -71,7 +71,6 @@ namespace $ {
 				place: `${this}.process()`,
 				message: 'Run',
 				node_path,
-				tsc_path,
 				args,
 			}
 			
