@@ -1,6 +1,6 @@
 {
   "name": "mol_perf_uibench",
-  "version": "0.0.20261228173541",
+  "version": "0.0.20261229154141",
   "exports": {
     "node": {
       "import": "./node.mjs",
