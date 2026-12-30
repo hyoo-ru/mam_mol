@@ -21,11 +21,12 @@ namespace $ {
 		return pack
 	}
 
-	function npm_deps( name: string ) {
+	async function package_json( name: string ) {
 		const pack = npm_pack( name )
-		const target = pack.dir().resolve( 'package.json' )
+		const target = pack.output().resolve( 'package.json' )
 		$node.fs.rmSync( target.path(), { force: true } )
-		pack.root().bundle( $mol_build2_bundle_npm_deps ).pack_artifacts( pack )
+		await $mol_wire_async( pack.root().bundle( $mol_build2_bundle_package_json ) )
+			.slice_artifacts( pack.slice( $mol_build2_package_slice_web_prod ) )
 		if( !target.exists() ) return null
 		return JSON.parse( target.text() )
 	}
@@ -59,23 +60,35 @@ namespace $ {
 			$mol_assert_equal( context[ '$' + 'mol_build2_fixture_link' ](), 4 )
 		},
 
-		'entry point package json lists npm packages of whole bundle'() {
-			const json = npm_deps( 'npm/app' )
+		async 'entry point package json lists npm packages of whole bundle'() {
+			const json = await package_json( 'npm/app' )
 			$mol_assert_equal( Object.keys( json.dependencies ), [ 'esbuild', 'typescript' ] )
 			$mol_assert_equal( Object.keys( json.devDependencies ), [ 'jsdom' ] )
-			$mol_assert_equal( json.scripts.start, 'cd ../../../../.. && npx mam mol/build2/start && node mol/build2/start/-/node.js mol/build2/fixture/npm/app' )
+			$mol_assert_equal( json.scripts.start, 'cd ../../../../../.. && npx mam mol/build2/start && node mol/build2/start/-/node.js mol/build2/fixture/npm/app' )
 		},
 
-		'package json not created without entry point'() {
-			$mol_assert_equal( npm_deps( 'npm/bare' ), null )
+		async 'package json without entry point has no app fields'() {
+			const json = await package_json( 'npm/bare' )
+			$mol_assert_equal( json.scripts, undefined )
+			$mol_assert_equal( json.devDependencies, undefined )
+		},
+
+		'--prefix only for standalone application'() {
+			const app = npm_pack( 'npm/app' )
+			const slice = app.slice( $mol_build2_package_slice_web_prod )
+			$mol_assert_equal( slice.npm_prefixed(), true )
+			$mol_assert_equal( npm_pack( 'npm/bare' ).slice( $mol_build2_package_slice_web_prod ).npm_prefixed(), false )
+			const root_any = app.root() as any
+			root_any.standalone = ()=> false
+			$mol_assert_equal( slice.npm_prefixed(), false )
 		},
 
 		'entry point resolves npm packages from own node modules'() {
 			$mol_assert_equal( npm_packages( 'npm/app' ), [
-				'mol/build2/fixture/npm/app/node_modules/esbuild/package.json',
-				'mol/build2/fixture/npm/app/node_modules/typescript/package.json',
+				'mol/build2/fixture/npm/app/-/node_modules/esbuild/package.json',
+				'mol/build2/fixture/npm/app/-/node_modules/typescript/package.json',
 			] )
-			$mol_assert_equal( npm_packages( 'npm/bare' ), [ 'node_modules/esbuild/package.json' ] )
+			$mol_assert_equal( npm_packages( 'npm/bare' ), [ 'mol/build2/fixture/npm/bare/-/node_modules/esbuild/package.json' ] )
 		},
 
 	})

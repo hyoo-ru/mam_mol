@@ -45,7 +45,7 @@ namespace $ {
 
 			const size = {} as Record< string, number >
 			for( const file of files ) {
-				size[ file.relate() ] = file.size()
+				size[ file.relate() ] = Number( file.size() )
 			}
 
 			const sloc = {} as Record< string, number >

@@ -41,7 +41,7 @@ namespace $ {
 		ensure( path : string ) {
 			const mod_name = this.mod_name(path)
 			if (! mod_name ) return false
-			this.$.$node_autoinstall(mod_name)
+			this.$.$mol_file.unwatched( ()=> this.$.$node_autoinstall(mod_name), '.' )
 			return true
 		}
 

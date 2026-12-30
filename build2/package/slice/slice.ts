@@ -147,8 +147,7 @@ namespace $ {
 
 		@ $mol_mem
 		npm_dir() {
-			const dir = this.pack().dir()
-			return dir.resolve( 'index.html' ).exists() ? dir : this.root().dir()
+			return this.pack().output()
 		}
 
 		@ $mol_mem_key
@@ -162,14 +161,25 @@ namespace $ {
 			return 'dev' as 'prod' | 'dev' | null
 		}
 
+		npm_prefixed() {
+			// --prefix только для самостоятельной сборки приложения:
+			// у дев-сервера и у пака-модуля без index.html его быть не должно.
+			return this.root().standalone() && this.pack().dir().resolve( 'index.html' ).exists()
+		}
+
 		npm_install( name: string ) {
 			const dir = this.npm_dir()
-			return this.$.$node_autoinstall_npm({
-				name,
-				dir: dir.path(),
-				prefixed: dir !== this.root().dir(),
-				save: this.npm_save(),
-			})
+			const manifest = dir.resolve( 'package.json' )
+			return this.$.$mol_file.unwatched( ()=> {
+				if( !manifest.exists() ) manifest.text( '{}\n' )
+				return this.$.$node_autoinstall_npm({
+					name,
+					dir: dir.path(),
+					prefixed: this.npm_prefixed(),
+					save: this.npm_save(),
+					try_requre: true,
+				})
+			}, dir.path() )
 		}
 
 		graph_roots() {

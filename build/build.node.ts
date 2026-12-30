@@ -682,7 +682,7 @@ namespace $ {
 			const contents = []
 
 			const root = this.root()
-			const filtered = bundle !== 'node' ? sources : sources.filter( src => /node_modules\//.test( src.relate( root ) ))
+			const filtered = bundle !== 'node' ? sources : sources.filter( src => ! /node_modules\//.test( src.relate( root ) ))
 			const transpiled = this.lsp().transpile(filtered)
 
 			for (let i = 0; i < transpiled.length; i++) {
@@ -818,7 +818,7 @@ namespace $ {
 			if( sources.length === 0 ) return null
 			
 			const errors = [] as Error[]
-			const filtered = bundle !== 'node' ? sourcesTest : sourcesTest.filter( src => /node_modules\//.test( src.relate( root ) ))
+			const filtered = bundle !== 'node' ? sourcesTest : sourcesTest.filter( src => ! /node_modules\//.test( src.relate( root ) ))
 			const transpiled = this.lsp().transpile(filtered)
 
 			for (const content of transpiled) {

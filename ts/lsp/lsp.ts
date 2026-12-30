@@ -150,25 +150,15 @@ namespace $ {
 		// Обогащает rediagnoze (изменённые/новые файлы) их прямыми и косвенными reverse deps-ами.
 		// Возвращает null, если замыкание превысило max_changed_diags — тогда нужен полный перезапрос roots.
 		//
-		// Перебор всех diags внутри цикла выгоден для обычного профиля работы в VSCode:
-		// программист обычно меняет один файл, поэтому один changed даёт ~N дешёвых сканов
-		// текста (порядка микросекунд на файл), а полный перезапрос диагностики стоил бы
-		// миллисекунды на каждый файл. Для массовых изменений diag_diff заранее
-		// переключается на полный перезапрос, не вызывая reverse_deps_enrich.
-		//
-		// Оценка сложности: N = diags.size, K = итоговый размер rediagnoze
-		// (изменённые/новые + найденные прямые/косвенные зависимости, K <= N),
-		// T = число идентификаторов в файле.
-		// Внешний while выполняется K раз и на каждой итерации перебирает все N diag-ов:
-		// O(K * N) проверок checked.has(path). Каждый ещё не помеченный diag может заново
-		// сканироваться по идентификаторам на нескольких итерациях, поэтому худший случай —
-		// O(K * N * T_max) (в среднем O(K * N * T_avg));
-		// частый случай одного changed без зависимостей — O(N * T_avg).
-		// Память: O(N) для rediagnoze в худшем случае + кэш exports в diag-ах.
+		// Чтобы не сканировать идентификаторы всех файлов заново на каждой итерации BFS,
+		// один раз строим обратный индекс: идентификатор -> пути diag-ов, где он встречается.
+		// Дальше зависимости ищутся только по именам экспортов изменённых файлов.
+		// Сложность: O(N * T_avg) на построение индекса + O(sum(|exports|) + K * avg_deps)
+		// на обход замыкания (N = diags.size, K = итоговый размер rediagnoze, T_avg — число
+		// уникальных идентификаторов в файле). Память: O(N * T_avg) на индекс + O(K) на rediagnoze.
 		//
 		// Если замыкание разрастается больше max_changed_diags, обход прерывается:
-		// дальнейшие итерации всё равно дадут почти все diag-и, но каждая из них
-		// стоит O(N * T_avg), что уже дороже полного перезапроса диагностики.
+		// дешевле сразу перепроверить все roots, чем достраивать почти всё замыкание.
 		reverse_deps_enrich(rediagnoze: string[]) {
 			const diags = this.diags
 			const max_changed_diags = this.max_changed_diags()
@@ -176,6 +166,19 @@ namespace $ {
 			// и тоже попадают в обход, чтобы найти косвенные reverse deps
 			let index = 0
 			const checked = new Set(rediagnoze)
+
+			const reverse_index = new Map<string, string[]>()
+			for (const diag of diags.values()) {
+				const path = diag.file.path()
+				const names = new Set<string>()
+				for (const match of diag.identifiers()) names.add(match[0])
+				for (const name of names) {
+					let paths = reverse_index.get(name)
+					if (! paths) reverse_index.set(name, paths = [])
+					paths.push(path)
+				}
+			}
+
 			while (index < rediagnoze.length) {
 				const changed_diag = this.path_diag(rediagnoze[index++])
 				if (! changed_diag) continue
@@ -191,22 +194,18 @@ namespace $ {
 
 				// ищем среди всех diag-ов файлы, которые ссылаются
 				// на старые или новые экспорты changed_diag.file
-				for (const diag of diags.values()) {
-					const path = diag.file.path()
-					// так же защищает от повторной обработки циклов
-					if (diag === changed_diag) continue
-					if (checked.has(path)) continue
-
-					// ищем идентификаторы из exports, чтобы не словить совпадение по подстроке
-					for (const match of diag.identifiers()) {
-						const name = match[0]
-						if (! new_names.has(name) && ! old_names?.has(name)) continue
-
-						checked.add(path)
-						rediagnoze.push(path)
-
-						if (rediagnoze.length > max_changed_diags) return null
-						break
+				for (const names of [ new_names, old_names ]) {
+					if (! names?.size) continue
+					for (const name of names) {
+						const paths = reverse_index.get(name)
+						if (! paths) continue
+						for (const path of paths) {
+							// checked защищает от повторной обработки циклов и самого changed_diag
+							if (checked.has(path)) continue
+							checked.add(path)
+							rediagnoze.push(path)
+							if (rediagnoze.length > max_changed_diags) return null
+						}
 					}
 				}
 
@@ -219,15 +218,20 @@ namespace $ {
 
 		// после этого числа изменённых diag-ов дешевле перепроверить все,
 		// чем продолжать enrichment и запрашивать диагностику по частям
-		// Почему 300: бенч на этом репо (~1.9к .ts) — скан идентификаторов ~11–22 мкс/файл
-		// (весь репо ~20–40 мс), а полный перезапрос всех roots заметно дороже;
-		// break-even ~10–100 changed, 300 — с запасом в сторону enrichment.
-		// Профиль зависимостей (исходники без generated/.d.ts, ~1.2к файлов):
-		// экспортируют имена ~640 файлов; прямых зависимых в среднем ~3,
-		// медиана 0, p90 5, p99 39; хабы — $mol_object (~356), $mol_mem (~270),
-		// $mol_assert (~175); у экспортирующих медиана транзитивного замыкания ~4,
-		// p90 ~100, максимум ~790, глубина цепочек до 8 (p90 — 6).
-		max_changed_diags() { return 300 }
+		// Почему 800: обратный индекс строится одним сканом всех diag-ов (~20–40 мс),
+		// а полный перезапрос всех roots стоит секунды. Профиль зависимостей
+		// (исходники без generated/.d.ts, ~1.2к файлов): экспортируют имена ~640 файлов;
+		// прямых зависимых в среднем ~3, медиана 0, p90 5, p99 39; хабы — $mol_object (~356),
+		// $mol_mem (~270), $mol_assert (~175); у экспортирующих медиана транзитивного замыкания ~4,
+		// p90 ~100, максимум ~790, глубина цепочек до 8 (p90 — 6). Порог 800 покрывает
+		// максимальное замыкание, чтобы частичная диагностика не деградировала до полной
+		// на самых крупных изменениях (например, $mol_view).
+		max_changed_diags() {
+			const raw = this.$.$mol_env().MAM_LSP_MAX_CHANGED_DIAGS
+			const value = Number(raw)
+			if (raw === undefined || raw === '' || ! Number.isFinite(value) || value <= 0) return 800
+			return Math.floor(value)
+		}
 
 		@ $mol_mem
 		protected diag_diff() {
@@ -384,12 +388,18 @@ namespace $ {
 			const diff = this.diag_diff()
 			$mol_wire_sync(this).diag_serial(diff)
 			// здесь нельзя вызывать псевдосинхронный код, т.к. diff уже очищен
-			return { errors: [ ... this.error_diags ], hints: [ ... this.hint_diags ] }
+			return this.snap_ver()
 		}
 
-		errors() { return this.diag().errors }
+		errors() {
+			this.diag()
+			return this.error_diags
+		}
 
-		hints() { return this.diag().hints }
+		hints() {
+			this.diag()
+			return this.hint_diags
+		}
 
 		// non-lsp ts specific api:
 

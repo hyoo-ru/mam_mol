@@ -76,7 +76,6 @@ namespace $ {
 				this.$.$mol_build2_bundle_locale,
 				this.$.$mol_build2_bundle_index_html,
 				this.$.$mol_build2_bundle_package_json,
-				this.$.$mol_build2_bundle_npm_deps,
 				this.$.$mol_build2_bundle_manifest_json,
 				this.$.$mol_build2_bundle_readme,
 				this.$.$mol_build2_bundle_files,
@@ -106,6 +105,8 @@ namespace $ {
 		}
 
 		interactive() { return process.stdout.isTTY }
+
+		standalone() { return true }
 
 		pull_timeout_default() { return 120_000 }
 
