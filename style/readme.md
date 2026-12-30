@@ -92,7 +92,7 @@ $mol_style_define( $my_app , {
 ```
 
 ```css
-[my_app] [mol_button] {
+[my_app] :where([mol_button]) {
 	cursor: pointer;
 }
 ```
@@ -119,6 +119,8 @@ $mol_style_define( $mol_list , {
 }
 ```
 
+Class-name keys select any matching component below the current element; `>` selects only direct children. A capitalized key names a component property and extends its BEM element path (as in the examples above).
+
 ## Attributes
 
 ```tree
@@ -126,6 +128,24 @@ $mol_link $mol_view
 	attr *
 		mol_link_current true
 ```
+
+```typescript
+$mol_style_define( $mol_link , {
+	'[mol_link_current]': {
+		'true': {
+			color: 'black',
+		},
+	},
+} )
+```
+
+```css
+[mol_link][mol_link_current="true"] {
+	color: black;
+}
+```
+
+Deprecated syntax:
 
 ```typescript
 $mol_style_define( $mol_link , {
@@ -137,12 +157,6 @@ $mol_style_define( $mol_link , {
 		},
 	},
 } )
-```
-
-```css
-[mol_link][mol_link_current="true"] {
-	color: black;
-}
 ```
 
 ## Pseudo classes
@@ -173,7 +187,7 @@ $mol_text $mol_view
 
 ```typescript
 $mol_style_define( $mol_text , {
-	'::first-child': {
+	'::first-line': {
 		font: {
 			weight: 'bolder',
 		},
@@ -182,12 +196,12 @@ $mol_style_define( $mol_text , {
 ```
 
 ```css
-[mol_text]::first-child {
+[mol_text]::first-line {
 	font-weight: bolder;
 }
 ```
 
-## Media queries
+## Conditional styles
 
 ```tree
 $mol_scroll $mol_view
@@ -200,6 +214,16 @@ $mol_style_define( $mol_scroll , {
 			overflow: 'visible',
 		},
 	},
+	'@container': {
+		'(width > 30rem)': {
+			display: 'grid',
+		},
+	},
+	'@supports': {
+		'(display: grid)': {
+			display: 'grid',
+		},
+	},
 } )
 ```
 
@@ -209,7 +233,43 @@ $mol_style_define( $mol_scroll , {
 		overflow: visible;
 	}
 }
+@container (width > 30rem) {
+	[mol_scroll] {
+		display: grid;
+	}
+}
+@supports (display: grid) {
+	[mol_scroll] {
+		display: grid;
+	}
+}
 ```
+
+## Starting styles
+
+```typescript
+$mol_style_define( $my_view , {
+	'@starting-style': {
+		opacity: 0,
+	},
+} )
+```
+
+## Custom properties and nested values
+
+```typescript
+$mol_style_define( $my_view , {
+	'--color-accent': 'red',
+} )
+```
+
+```css
+[my_view] {
+	--color-accent: red;
+}
+```
+
+An array of scalar values is joined with spaces (useful for CSS shorthands). An array of arrays or objects emits comma-separated values; object fields are joined with spaces, and `true` fields emit their kebab-cased name while `false` fields are omitted. For example, an array of shadow objects can express multiple `box-shadow` values.
 
 ## Theming
 
@@ -227,18 +287,18 @@ $mol_style_define( $mol_page , {
 ```css
 [mol_page] {
 	background: var(--mol_theme_back);
-	boxShadow: 0 0 0 1px var(--mol_theme_line);
+	box-shadow: 0 0 0 1px var(--mol_theme_line);
 }
 ```
 
 ## CSS Units
 
-```typescript
-const { px , per } = $mol_style_unit
+Use strings to define number value with suffix.
 
+```typescript
 $mol_style_define( $my_view , {
-	width : per(50),
-	height : px(50),
+	width : '50%',
+	height : '50px',
 } )
 ```
 
@@ -251,24 +311,31 @@ $mol_style_define( $my_view , {
 
 ## CSS Functions
 
-```typescript
-const { calc , fit_content } = $mol_style_func
-const { per } = $mol_style_unit
+`$mol_style_func` provides helpers for `calc`, `vary` (CSS `var()`), `url`, `hsla`, `rgba`, `clamp`, `scale`, `linear`, `cubic_bezier`, and `steps`. It also provides `linear_gradient`, `radial_gradient`, and filter helpers: `blur`, `brightness`, `contrast`, `drop_shadow`, `grayscale`, `hue_rotate`, `invert`, `opacity`, `sepia`, and `saturate`.
 
+```typescript
 $mol_style_define( $my_view , {
-	width : calc( `100% - 1px` ),
-	height : fit_content( per(50) ),
+	width: $mol_style_func.calc( `100% - 1px` ),
+	color: $mol_style_func.vary( '--my_view_color' ),
+	background: {
+		image: [
+			[ $mol_style_func.linear_gradient( 'red, blue' ) ],
+		],
+	},
 } )
 ```
 
 ```css
 [my_view] {
 	width: calc(100% - 1px);
-	height: fit-content(50%);
+	color: var(--my_view_color);
+	background-image: linear-gradient(red, blue);
 }
 ```
 
 ## Property groups
+
+Related CSS properties can be expressed as nested records. Each nesting level adds a kebab-cased segment to the property name:
 
 ```typescript
 $mol_style_define( $my_view , {

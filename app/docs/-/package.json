@@ -1,6 +1,6 @@
 {
   "name": "mol_app_docs",
-  "version": "0.0.20261230145603",
+  "version": "0.0.20261230161911",
   "exports": {
     "node": {
       "import": "./node.mjs",
