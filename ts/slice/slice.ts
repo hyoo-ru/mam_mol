@@ -1,8 +1,8 @@
 namespace $ {
 	export type $mol_ts_slice_host = {
 		usages_remove(sources: Iterable<$mol_file>): void
-		errors(): readonly $mol_ts_diag[]
-		hints(): readonly $mol_ts_diag[]
+		errors(): Iterable<$mol_ts_diag>
+		hints(): Iterable<$mol_ts_diag>
 	}
 
 	export class $mol_ts_slice extends $mol_object {
@@ -15,7 +15,20 @@ namespace $ {
 
 		override destructor() { this.host.usages_remove(this.sources) }
 
-		errors() { return this.host.errors().filter(diag => this.sources.has(diag.file)) }
-		hints() { return this.host.hints().filter(diag => this.sources.has(diag.file)) }
+		errors() {
+			const sources = this.sources
+			const result = []
+			for (const diag of this.host.errors()) if ( sources.has(diag.file) ) result.push(diag)
+
+			return result
+		}
+
+		hints() {
+			const sources = this.sources
+			const result = []
+			for (const diag of this.host.hints()) if ( sources.has(diag.file) ) result.push(diag)
+
+			return result
+		}
 	}
 }

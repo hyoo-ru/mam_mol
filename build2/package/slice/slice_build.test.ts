@@ -35,7 +35,8 @@ namespace $ {
 		},
 
 		async 'builder modules stay out of build bundle'() {
-			const script = await $mol_wire_async( pack( 'plugged' ).slice( $mol_build2_package_slice_build ) ).script()!
+			const script = await $mol_wire_async( pack( 'plugged' ).slice( $mol_build2_package_slice_build ) ).script()
+			if( !script ) $mol_fail( new Error( 'Build script not generated' ) )
 			$mol_assert_equal( /class \$mol_build2_convert\b/.test( script.text() ), false )
 			$mol_assert_equal( new RegExp( 'class \\$' + 'mol_build2_fixture_shout\\b' ).test( script.text() ), true )
 		},

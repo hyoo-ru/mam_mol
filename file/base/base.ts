@@ -217,6 +217,7 @@ namespace $ {
 			const prev = $mol_wire_probe(() => this.version())
 			const stat = this.stat(reset)
 			const next = stat?.modified ?? 0
+			return next
 
 			// mkdir -p a/b, watcher на a
 			// t1 = b.mtime
@@ -226,18 +227,18 @@ namespace $ {
 			// может, не доверяем mtime (modified), смена содержимого каталога или файла != смена mtime
 			// разрешение у mtime: exfat - 10ms, fat32 - 2s, hfs+, ext3 - 1s
 			// если удалили файл и modified стал 0 - сбрасываем версию на 0, так проще определять есть файл или нет
-			if (! prev || ! next) return next
-			if (prev < next) return next
+			// if (! prev || ! next) return next
+			// if (prev < next) return next
 
 			// если mtime не поменялся и мы не ресетим - возвращаем mtime version
-			if (reset === undefined && prev == next) return next
+			// if (reset === undefined && prev == next) return next
 
 			// не допускаем понижения версии
 			// если ранее версию меняли через reset: null, то она может быть > mtime,
 			// сломаются вычисления, зависящие от version, типа sub
 			// т.к. версия может смениться на прежнюю old -> new -> old
 
-			return Date.now()
+			// return Date.now()
 		}
 
 		protected reset() {

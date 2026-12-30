@@ -12,6 +12,7 @@ namespace $ {
 		builder() {
 			return this.$.$mol_build2_root.make({
 				pull_timeout_default: () => this.pull_timeout_default(),
+				standalone: () => false,
 			})
 		}
 
