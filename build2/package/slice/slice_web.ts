@@ -12,6 +12,8 @@ namespace $ {
 			return 'web'
 		}
 
+		override npm_save() { return 'prod' as 'prod' | 'dev' | null }
+
 		@ $mol_mem
 		override bundle_classes(): ( typeof $mol_build2_bundle )[] {
 			return [

@@ -158,22 +158,18 @@ namespace $ {
 			return json
 		}
 
+		npm_save() {
+			return 'dev' as 'prod' | 'dev' | null
+		}
+
 		npm_install( name: string ) {
-
 			const dir = this.npm_dir()
-			if( dir === this.root().dir() ) return this.$.$node_autoinstall( name )
-
-			const command = [ 'npm', 'install', '--no-package-lock', '--prefix', dir.path() ]
-			const save = /^web/.test( this.prefix() ) ? '--save' : '--save-dev'
-			this.$.$mol_file.unwatched( ()=> this.$.$mol_run.spawn({ command: [ ... command, save, name ], dir: dir.path() }), dir.path() )
-
-			try {
-				this.$.$mol_file.unwatched( ()=> this.$.$mol_run.spawn({ command: [ ... command, '--save-dev', '@types/' + name ], dir: dir.path() }), dir.path() )
-			} catch( error ) {
-				if( $mol_promise_like( error ) ) $mol_fail_hidden( error )
-				this.$.$mol_fail_log( error )
-			}
-
+			return this.$.$node_autoinstall_npm({
+				name,
+				dir: dir.path(),
+				prefixed: dir !== this.root().dir(),
+				save: this.npm_save(),
+			})
 		}
 
 		graph_roots() {
