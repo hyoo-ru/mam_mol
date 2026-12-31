@@ -1,6 +1,6 @@
 {
   "name": "mol_perf_jsfb",
-  "version": "0.0.20261230161957",
+  "version": "0.0.20261231150902",
   "exports": {
     "node": {
       "import": "./node.mjs",

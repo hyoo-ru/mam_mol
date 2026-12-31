@@ -1,6 +1,6 @@
 {
   "name": "mol_time_all",
-  "version": "1.1.20261230162136",
+  "version": "1.1.20261231151110",
   "exports": {
     "node": {
       "import": "./node.mjs",
