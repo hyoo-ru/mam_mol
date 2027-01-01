@@ -1,6 +1,6 @@
 {
   "name": "mol_perf_dbmon",
-  "version": "0.0.20261231150955",
+  "version": "0.0.20270101154200",
   "exports": {
     "node": {
       "import": "./node.mjs",
