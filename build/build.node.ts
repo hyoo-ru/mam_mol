@@ -2,8 +2,6 @@ namespace $ {
 	
 	if ( $mol_rpc_worker.is_main() ) {
 		setTimeout( ()=> $mol_wire_async( $mol_build ).start( process.argv.slice( 2 ) ) )
-	} else {
-		new $mol_wire_atom( '$mol_build_checker', ()=> $.$mol_one.$mol_build_checker.start() ).fresh()
 	}
 
 	export class $mol_build extends $mol_object {
@@ -21,69 +19,17 @@ namespace $ {
 			return this.$.$mol_build.root( [ $mol_file.relative( root ).path(), paths ])
 		}
 
-		@ $mol_action
-		checker_changes_add({ writes, errors }: $mol_build_checker_changes) {
-			for (const [path, data] of writes) {
-				this.$.$mol_file.relative( path ).text( data, 'virt' )
-			}
-			for (const [filename, error] of errors) {
-				this.js_error( filename , error )
-			}
+		@ $mol_mem
+		protected lsp() {
+			return this.$.$mol_ts_lsp.make({
+				root: () => this.root().path(),
+			})
 		}
 
 		@ $mol_mem
-		checker_global() {
-			const handlers: $mol_build_checker_remote = {
-				changes: changes => this.checker_changes_add(changes),
-				status: () => {},
-			}
-
-			return this.$.$mol_rpc_worker.make<typeof $mol_rpc_worker<$mol_build_checker_shared>>({
-				options: $mol_const({
-					resourceLimits: {
-						maxOldGenerationSizeMb: this.checker_max_mem(),
-					},
-					workerData: {
-						root: this.root().path(),
-					}
-				}),
-				uri: () => __filename,
-				handlers: () => handlers,
-			})
-		}
-
-		@ $mol_mem_key
-		checker_rpc( { path , exclude , bundle } : { path : string , bundle : string , exclude : readonly string[] } ) {
-			const paths = this.tsPaths({ path , exclude , bundle })
-			if (! paths.length) return null
-
-			const handlers: $mol_build_checker_remote = {
-				changes: changes => this.checker_changes_add(changes),
-				status: () => {},
-			}
-
-			return this.$.$mol_rpc_worker.make<typeof $mol_rpc_worker<$mol_build_checker_shared>>({
-				options: $mol_const({
-					resourceLimits: {
-						maxOldGenerationSizeMb: this.checker_max_mem(),
-					},
-					workerData: {
-						paths,
-						root: this.root().path(),
-					}
-				}),
-				uri: () => __filename,
-				handlers: () => handlers,
-			})
-		}
-
-		checker_max_mem() {
-			return Number(this.$.$mol_env().MOL_BUILD_CHECKER_MAX_MEM || '2560')
-		}
-
-		checker( params: { path : string , bundle : string , exclude : readonly string[] } ) {
-			const checker = this.checker_rpc(params)
-			return checker?.remote() ?? null
+		auto() {
+			this.lsp().auto()
+			return null
 		}
 
 		@ $mol_mem
@@ -123,9 +69,10 @@ namespace $ {
 			} else {
 				Promise.resolve().then( ()=> {
 					try {
-						build.server().start() 
+						build.server().start()
+						build.auto()
 					} catch (error) {
-						$mol_fail_log(error)
+						this.$.$mol_fail_log(error)
 					}
 				} )
 			}
@@ -169,9 +116,10 @@ namespace $ {
 			return []
 
 		}
-	
-		@ $mol_mem_key
-		view_tree_text(path: string) {
+
+		// не переиспользуется, поэтому кэшить тяжелый ast в mem не надо
+		// редко когда смена text на view tree не приведет смене js и d.ts
+		protected view_tree_text(path: string) {
 			const source = $mol_file.absolute( path )
 			const tree = this.$.$mol_tree2_from_string( source.text(), source.relate( this.root() ) )
 
@@ -387,8 +335,7 @@ namespace $ {
 		}
 		
 		@ $mol_mem_key
-		tsPaths( { path , exclude , bundle } : { path : string , bundle : string , exclude : readonly string[] } ) {
-
+		checker_slice( { path, bundle, exclude } : { path : string , bundle : string , exclude : readonly string[] } ) {
 			const sources = this.sourcesAll( [ path , exclude ] ).filter( src => /tsx?$/.test( src.ext() ) )
 
 			if( sources.length && bundle === 'node' ) {
@@ -398,43 +345,14 @@ namespace $ {
 					types.push( '\t' + JSON.stringify( dep ) + ' : typeof import\( ' + JSON.stringify( dep ) + ' ) // ' + src )
 				}
 				
-				const node_types = $mol_file.absolute( path ).resolve( `-node/deps.d.ts` )
+				const node_types = this.$.$mol_file.absolute( path ).resolve( `-node/deps.d.ts` )
 				node_types.text( '// @ts-nocheck\ninterface $node {\n ' + types.join( '\n' ) + '\n}' )
 				sources.push( node_types )
 			}
 
-			return sources.map( src => src.path() )
+			return this.lsp().slice_make(sources)
 		}
 
-		@ $mol_mem_key
-		js_error( path : string , next = null as null | string ) {
-			this.js_content( path )
-			this.recheck_count(null)
-			return next
-		}
-
-		@ $mol_mem_key
-		js_content( path : string ) {
-			this.recheck_count(null)
-			const src = $mol_file.absolute( path )
-
-			const src_text = src.text()
-
-			if( /\.tsx?$/.test( src.name() ) ) {
-
-				const transpiled = this.checker_global().remote().transpile(src_text)
-				const file = src.relate()
-
-				return { text: transpiled.text, map: { ... transpiled.map, file, sources: [ file ] } }
-			}
-
-			return {
-				text: this.$.$mol_sourcemap_strip(src_text),
-				map: this.$.$mol_sourcemap_from_file(src)
-			}
-
-		}
-		
 		@ $mol_mem_key
 		sources_js( [ path , exclude ] : [ path : string , exclude : readonly string[] ] ) : $mol_file[] {
 			var sources = this.sourcesAll( [ path , exclude ] )
@@ -555,10 +473,10 @@ namespace $ {
 
 		@ $mol_mem
 		ensurer() {
-			return this.$.$mol_build_ensure.make({
+			return this.$.$mol_ts_ensure.make({
 				root: () => this.root(),
 				interactive: () => this.interactive(),
-				pull_timeout: () => this.pull_timeout(),
+				pull_timeout_default: () => this.pull_timeout(),
 			})
 		}
 		
@@ -754,26 +672,32 @@ namespace $ {
 		@ $mol_mem_key
 		bundleJS( { path , exclude , bundle } : { path : string , exclude : readonly string[] , bundle : string } ) : $mol_file[] {
 			const start = this.now()
-			var pack = $mol_file.absolute( path )
-			var targetJS = pack.resolve( `-/${bundle}.js` )
+			const pack = this.$.$mol_file.absolute( path )
+			const targetJS = pack.resolve( `-/${bundle}.js` )
 			
-			var sources = this.sources_js( [ path , exclude ] )
+			const sources = this.sources_js( [ path , exclude ] )
 			if( sources.length === 0 ) return []
 
 			const errors = []
 			const contents = []
-			for (const src of sources) {
-				if( bundle === 'node' && /node_modules\//.test( src.relate( this.root() ) ) ) continue
 
+			const root = this.root()
+			const filtered = bundle !== 'node' ? sources : sources.filter( src => ! /node_modules\//.test( src.relate( root ) ))
+			const transpiled = this.lsp().transpile(filtered)
+
+			for (let i = 0; i < transpiled.length; i++) {
+				const src = filtered[i]
+				const content = transpiled[i]
 				try {
-					contents.push({ src, content: this.js_content( src.path() ) })
+					content.map // maybe proxy with error
+					contents.push({ src, content })
 				} catch( error ) {
 					if( $mol_promise_like( error ) ) $mol_fail_hidden( error )
 					errors.push( error as Error )
 				}
 			}
 			
-			var concater = new $mol_sourcemap_builder( this.root().relate( targetJS.parent() ), ';')
+			const concater = new $mol_sourcemap_builder( this.root().relate( targetJS.parent() ), ';')
 			concater.add( '#!/usr/bin/env node\n"use strict"' )
 
 			if( bundle === 'node' ) {
@@ -836,44 +760,25 @@ namespace $ {
 			return [ targetMJS, targetJSMap ]
 		}
 
-		@ $mol_mem
-		protected recheck_count(next?: null): number {
-			return ($mol_wire_probe(() => this.recheck_count()) ?? -1) + 1
-		}
-	
 		@ $mol_mem_key
 		bundleAuditJS( { path , exclude , bundle } : { path : string , exclude : readonly string[] , bundle : string } ) : $mol_file[] {
 
 			const start = this.now()
-			var pack = $mol_file.absolute( path )
+			var pack = this.$.$mol_file.absolute( path )
 			
 			var target = pack.resolve( `-/${bundle}.audit.js` )
 			var exclude_ext = exclude.filter( ex => ex !== 'test' && ex !== 'dev' )
 
-			const checker = this.checker({ path , exclude: exclude_ext , bundle })
+			const slice = this.checker_slice({ path , exclude: exclude_ext , bundle })
 
-			const changes = checker?.recheck(this.recheck_count()) // recall recheck if content changed while reading file in js_content
-			if ( changes ) this.checker_changes_add(changes)
+			const diags = slice.errors()
 
-			const errors = [] as Error[]
-			const paths = this.tsPaths({ path , exclude: exclude_ext , bundle })
-
-			for( const path of paths ) {
-
-				this.js_content( path ) // recheck on file change
-
-				const error = this.js_error( path )
-				if( !error ) continue
-				
-				errors.push( new Error( error ) )
-				this.js_error( path, null ) // ts will refill it on change
-			}
-			
 			this.logBundle( target , Date.now() - start )
 			
-			if( errors.length ) {
-				const messages = errors.map( e => '  ' + e.message ).join( '\n' )
-				const error = new $mol_error_mix( `Audit fail ${ pack.relate() }\n${ messages }`, {}, ... errors )
+			if( diags.length ) {
+				const messages = diags.flatMap(diag => diag.errors().map(e => $mol_ts_diag_format(diag.file.path(), e))).join( '\n' )
+
+				const error = new $mol_error_mix( `Audit fail ${ pack.relate() }\n${ messages }` )
 				target.text( `console.error(${ JSON.stringify( error.stack ) })` )
 				$mol_fail_hidden( error )
 			}
@@ -913,14 +818,11 @@ namespace $ {
 			if( sources.length === 0 ) return null
 			
 			const errors = [] as Error[]
+			const filtered = bundle !== 'node' ? sourcesTest : sourcesTest.filter( src => ! /node_modules\//.test( src.relate( root ) ))
+			const transpiled = this.lsp().transpile(filtered)
 
-			for (const src of sourcesTest) {
-				if( bundle === 'node' && /node_modules\//.test( src.relate( root ) ) ) {
-					continue
-				}
-
+			for (const content of transpiled) {
 				try {
-					const content = this.js_content( src.path() )
 					concater.add( content.text, '', content.map)
 				} catch( error ) {
 					if ($mol_fail_catch(error)) errors.push( error as Error)

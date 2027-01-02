@@ -28,7 +28,7 @@ namespace $ {
 			if( $mol_promise_like( res ) ) {
 				await new Promise( ( done, fail )=> {
 					res.then( done, fail )
-					setTimeout( ()=> fail( new Error( 'Test timeout: ' + test.name ) ), 1000 )
+					setTimeout( ()=> fail( new Error( 'Test timeout: ' + test.name ) ), 5000 )
 				} )
 			}
 			

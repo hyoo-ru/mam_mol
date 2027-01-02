@@ -1,6 +1,6 @@
 namespace $ {
 	
-	export class $mol_window extends $mol_object {
+	export class $mol_window_web extends $mol_object {
 		
 		@ $mol_mem
 		static size() {
@@ -16,6 +16,8 @@ namespace $ {
 		
 	}
 
-	self.addEventListener( 'resize', event => $mol_window.resizes( event ) )
+	$.$mol_window = $mol_window_web
+
+	self.addEventListener( 'resize', event => $mol_window_web.resizes( event ) )
 	
 }

@@ -38,17 +38,22 @@ namespace $ {
 			let inited = false
 
 			return new Promise<typeof worker>((done, fail) => {
-
-				worker.on('error', (err: Error & { code?: string }) => {
+				const on_error = (err: Error & { code?: string }) => {
+					clearTimeout(timer)
 					if (destructing) return
 					if ( ! inited) return fail(err)
 
 					this.$.$mol_fail_log(err)
 					this.error([ err ])
 					this.restarts(null)
-				})
+				}
+
+				const timer = setTimeout(() => on_error(new Error('Worker not started: deadline', { cause: worker })), this.deadline_ms())
+
+				worker.on('error', on_error)
 
 				worker.on('exit', code => {
+					clearTimeout(timer)
 					if (destructing) return
 					destructing = true
 					const err = new Error('Worker exited', { cause: { code }})
@@ -58,6 +63,7 @@ namespace $ {
 				})
 	
 				worker.on('message', e => {
+					clearTimeout(timer)
 					if (destructing) return
 					if (! inited) done(worker)
 					inited = true
@@ -66,6 +72,8 @@ namespace $ {
 
 			})
 		}
+
+		deadline_ms() { return 600_000 }
 
 		@ $mol_mem
 		restarts(next?: null): number {

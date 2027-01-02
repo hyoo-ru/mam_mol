@@ -50,6 +50,12 @@ namespace $ {
 			if( virt ) return next ?? null
 			if (next) return next
 
+			const factory = this.constructor as typeof $mol_file_base
+			// оптимизация, что б зашедуленый flush на следующих тиках не вызвал reset и не менял версию
+			// (версия от события вотчера всегда меняется, что б не залипало на low res mtime fs)
+			// т.к. накопленный changed стал не актуальный, stat сбросили как-то иначе
+			if (factory.watching) factory.changed.delete(this)
+
 			return this.info(path)
 		}
 
@@ -207,10 +213,11 @@ namespace $ {
 		// перечитывать папку, если добавились/удалились файлы в ней (возможен промах, если файл только изменился)
 		// reset = null - явно апаем версию, это скорее всего сброс от вотчера в результате rename или change
 		@ $mol_mem
-		version(reset?: null): string {
+		version(reset?: null): number | bigint {
 			const prev = $mol_wire_probe(() => this.version())
 			const stat = this.stat(reset)
-			const next = stat?.modified ? this.version_make(stat.modified) : ''
+			const next = stat?.modified ?? 0
+			return next
 
 			// mkdir -p a/b, watcher на a
 			// t1 = b.mtime
@@ -219,26 +226,22 @@ namespace $ {
 			// может ли t1 === t2?
 			// может, не доверяем mtime (modified), смена содержимого каталога или файла != смена mtime
 			// разрешение у mtime: exfat - 10ms, fat32 - 2s, hfs+, ext3 - 1s
-
-			if (! prev ) return next
-			if (prev < next) return next
+			// если удалили файл и modified стал 0 - сбрасываем версию на 0, так проще определять есть файл или нет
+			// if (! prev || ! next) return next
+			// if (prev < next) return next
 
 			// если mtime не поменялся и мы не ресетим - возвращаем mtime version
-			if (reset === undefined && prev == next) return next
+			// if (reset === undefined && prev == next) return next
 
 			// не допускаем понижения версии
 			// если ранее версию меняли через reset: null, то она может быть > mtime,
 			// сломаются вычисления, зависящие от version, типа sub
 			// т.к. версия может смениться на прежнюю old -> new -> old
 
-			return this.version_make()
+			// return Date.now()
 		}
 
-		protected version_make(time: number | bigint = Date.now()) {
-			return time.toString( 36 ).toUpperCase()
-		}
-
-		reset() {
+		protected reset() {
 			try { this.version(null) } catch (error) {
 				if ($mol_promise_like(error)) $mol_fail_hidden(error)
 				$mol_fail_log(error)

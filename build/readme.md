@@ -50,3 +50,5 @@ The dev server rebuilds the module when its sources or `meta.tree` change.
 `MAM_PULL_DISABLED=1` disables pulling module repos before the build, so the sources already in the workspace are used. Set it when offline, on a slow network, or when the module repos are unavailable.
 
 `MAM_BUILD_SERVER_PORT` overrides the dev server port, 9080 by default.
+
+`MOL_BUILD_CHECKER_MAX_MEM` memory limit in MB for ts worker, 2560 by default

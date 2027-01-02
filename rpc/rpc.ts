@@ -8,6 +8,16 @@ namespace $ {
 
 	export type $mol_rpc_payload = [name : string , args : readonly unknown[], sender: MessagePort]
 
+	type Data = {
+		error?: {
+			message: string
+			name: string
+			args: unknown[]
+			cause?: unknown
+		}
+		result?: unknown
+	}
+
 	export class $mol_rpc<
 		Remote_handlers extends $mol_rpc_handlers = $mol_rpc_handlers,
 	> extends $mol_object {
@@ -31,7 +41,7 @@ namespace $ {
 				error = { message: (e as Error).message, name, args, cause: (e as Error).cause }
 			}
 
-			sender.postMessage({ result , error })
+			sender.postMessage({ result , error } as Data)
 		}
 
 		@ $mol_mem
@@ -66,14 +76,14 @@ namespace $ {
 
 				channel.port1.onmessage = e => {
 					remove_callback()
-
-					const error = e.data?.error
-					if (! error ) return done(e.data.result)
+					const data = e.data as Data | null
+					const error = data?.error
+					if (! error ) return done(data?.result ?? null)
 
 					fail(new Error(error.message || 'Data error', { cause: {
 						method,
 						args,
-						error
+						...error.cause ?? null,
 					} }))
 				}
 
