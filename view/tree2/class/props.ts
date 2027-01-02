@@ -1,6 +1,6 @@
 namespace $ {
 	const err = $mol_view_tree2_error_str
-	type Context = { factory?: $mol_tree2 }
+	type Context = { path?: $mol_tree2[], extension?: $mol_tree2 }
 	const is_writable = (input: $mol_tree2) => input.type.includes('?')
 
 	export function $mol_view_tree2_class_props(
@@ -40,7 +40,7 @@ namespace $ {
 
 		const upper = (operator: $mol_tree2, belt: $mol_tree2_belt<Context>, context: Context) => {
 			const prop = this.$mol_view_tree2_child( operator )
-			const defs = prop.hack( belt, { factory: prop } )
+			const defs = prop.hack( belt, { path: [ prop ] } )
 			if( defs.length ) add_inner( prop.clone( defs ) )
 
 			return [ operator.clone([ prop.clone([]) ]) ]
@@ -52,49 +52,81 @@ namespace $ {
 			'<=>': upper,
 
 			'^': ( operator, belt, context) => {
+				if( operator === context.extension ) {
+					const kids = operator.hack( belt, { path: context.path } )
+					return [ operator.clone( kids.filter( kid => kid.kids[0]?.type !== '=>' ) ) ]
+				}
 				if (operator.kids.length === 0) return [ operator ]
 				return upper(operator, belt, context)
 			},
 
 			'': (left, belt, context) => {
 				let right
-				const operator = left.kids[0]
+				let operator = left.kids[0]
 
-				if (operator?.type === '=>' && context.factory) {
+				if( operator?.type === '^' && operator.kids.length && /^[A-Za-z]/.test( left.type )) {
+					if( left.kids.length !== 1 )  this.$mol_fail(err`Expected override properties at ${operator.span}`)
+
+					const values = new Map<string, string>()
+					const unique = [] as $mol_tree2[]
+					for( const over of operator.kids ) {
+						const value_node = over.kids[0]
+						if( over.kids.length > 1 || value_node && value_node.kids.length && /^[A-Za-z]/.test( value_node.type ) ) {
+							this.$mol_fail(err`Expected override properties at ${operator.span}`)
+						}
+						const { name } = this.$mol_view_tree2_prop_parts( over )
+						if( ! value_node ) this.$mol_fail(err`Expected override value at ${over.span}`)
+						const value = value_node.toString()
+						const prev = values.get( name )
+						if( prev !== undefined ) {
+							if( prev !== value ) this.$mol_fail(err`Need equal override values for ${name} at ${over.span}`)
+							continue
+						}
+						values.set( name, value )
+						unique.push( over )
+					}
+					if( unique.length !== operator.kids.length ) {
+						operator = operator.clone( unique )
+						left = left.clone([ operator ])
+					}
+					context = {
+						extension: operator,
+						path: [ ...context.path ?? [], left.clone([]) ],
+					}
+				}
+
+				if (operator?.type === '=>' && context.path?.length) {
 					right = operator.kids[0]
 					if (! right) this.$mol_fail(err`Need a child ${operator.span}`)
-					if (! context.factory) this.$mol_fail(err`Need a parent ${left.span}`)
 					if ( is_writable( left ) !== is_writable( right ) )
 						this.$mol_fail(err`Left and right operands are not compatible at ${operator.span}`)
 
-					add_inner(right.clone([
-						right.struct('=', [
-							context.factory.struct(
-							context.factory.type.replace( /\*.*/, '*' ),
-								[ left.clone([]) ],
-							),
-						]),
-					]))
+					let source = left.clone([])
+					for( const member of [ ...context.path ].reverse() ) {
+						source = member.struct( member.type.replace( /\*.*/, '*' ), [ source ] )
+					}
+					add_inner(right.clone([ right.struct('=', [ source ]) ]))
 				} else if (operator?.type === "<=>") {
 					const right = operator.kids[0]
 					if (! right) this.$mol_fail(err`Need a child ${operator.span}`)
 					if (! is_writable(left)) this.$mol_fail(err`Expected writable at ${left.span}`)
 					if (! is_writable(right)) this.$mol_fail(err`Expected writable at ${right.span}`)
-				} else if (context.factory && operator?.type === "<=" && is_writable(left)) {
+				} else if (context.path?.length && operator?.type === "<=" && is_writable(left)) {
 					this.$mol_fail(err`Expected readonly at ${left.span}`)
 				}
 
-				if (right) context = { factory: right.clone([]) }
-				else if( operator && ! context.factory && $mol_view_tree2_class_match( operator ) ) {
-					context = { factory: left.clone([]) }
+				if (right) context = { path: [ right.clone([]) ] }
+				else if( operator && ! context.path?.length && $mol_view_tree2_class_match( operator ) ) {
+					context = { path: [ left.clone([]) ] }
 				}
 				
 				const hacked = left.clone( left.hack( belt, context ) )
+				if( operator?.type === '^' && operator.kids.length && ! hacked.kids[0]?.kids.length ) return []
 
 				return [ hacked ]
 			}
 
-		}, { factory: undefined } as Context)
+		}, {} as Context)
 
 		for (const prop of props_root ) add_inner(prop)
 		

@@ -36,12 +36,16 @@ namespace $ {
 							}
 						}
 
-						if( /^[$A-Z]/.test( input.type ) ) {
+						const is_override = input.type === '^' && !! input.kids[0]?.kids.length || /^[$A-Z]/.test( input.type )
+						if( is_override ) {
 							for( const over of input.kids ) {
 								if( over.type === '/' ) continue
 
 								const oname = this.$mol_view_tree2_prop_parts( over ).name
-								over.hack( belt, { ... context, chain: [ oname ] } )
+								over.hack( belt, {
+									...context,
+									chain: input.type === '^' ? [ ...context.chain, oname ] : [ oname ],
+								} )
 		
 							}
 						}

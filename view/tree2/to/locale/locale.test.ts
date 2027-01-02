@@ -6,6 +6,17 @@ namespace $ {
 	)
 
 	$mol_test({
+		'Locale extended factories'() {
+			const locales = run(`
+				Foo Object
+					Button ^
+						title @ \\Hello
+						Logo ^
+							title @ \\Nested
+			`)
+			$mol_assert_equal( locales['Foo_Button_title'], 'Hello' )
+			$mol_assert_equal( locales['Foo_Button_Logo_title'], 'Nested' )
+		},
 		'Locale simple'( $ ) {
 			const locales = run(`
 				Foo Object
