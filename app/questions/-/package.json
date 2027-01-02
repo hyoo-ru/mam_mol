@@ -1,6 +1,6 @@
 {
   "name": "mol_app_questions",
-  "version": "0.0.20270101154253",
+  "version": "0.0.20270102142056",
   "exports": {
     "node": {
       "import": "./node.mjs",
